@@ -17,6 +17,9 @@ DEFAULT_SPEC = ROOT / "specs" / "design_spec.yaml"
 OUT_DIR = ROOT / "outputs" / "current"
 CANONICAL_UNITS = "inches"
 UNCIRCUITIZED_DEVICE_TYPES = {"note", "annotation"}
+DEVICE_LABEL_OFFSET = (16, 10)
+DEVICE_LABEL_HEIGHT = 4.0
+DEVICE_LABEL_LINE_GAP = 5.0
 
 
 LAYERS = {
@@ -112,6 +115,10 @@ class DesignModel:
     @property
     def wall_by_id(self) -> dict[str, Wall]:
         return {wall.id: wall for wall in self.footprint.walls}
+
+    @property
+    def circuit_by_id(self) -> dict[str, Circuit]:
+        return {circuit.id: circuit for circuit in self.circuits}
 
 
 def as_float(value: Any, field: str) -> float:
@@ -251,8 +258,8 @@ def parse_design_spec(path: pathlib.Path) -> DesignModel:
         name=str(building_data["name"]),
         x=parse_length_inches(footprint_data["x"], "building.footprint.x"),
         y=parse_length_inches(footprint_data["y"], "building.footprint.y"),
-            width=parse_length_inches(footprint_data["width"], "building.footprint.width"),
-            depth=parse_length_inches(footprint_data["depth"], "building.footprint.depth"),
+        width=parse_length_inches(footprint_data["width"], "building.footprint.width"),
+        depth=parse_length_inches(footprint_data["depth"], "building.footprint.depth"),
         walls=walls,
     )
     walls_by_id = {wall.id: wall for wall in walls}
@@ -318,6 +325,7 @@ def validate(model: DesignModel) -> dict[str, Any]:
     panel_ids = set(model.panel_by_id)
     device_ids = set(model.device_by_id)
     wall_ids = set(model.wall_by_id)
+    circuit_ids = set(model.circuit_by_id)
 
     for device in model.devices:
         if device.placement:
@@ -328,7 +336,9 @@ def validate(model: DesignModel) -> dict[str, Any]:
                 warnings.append({"id": device.id, "message": "Wall-relative placement is missing offset"})
         if not device.circuit_ids and device.type not in UNCIRCUITIZED_DEVICE_TYPES:
             warnings.append({"id": device.id, "message": "Device is not assigned to a circuit"})
-        if device.circuit_id and device.circuit_id not in device.circuit_ids:
+        if device.circuit_id and device.circuit_id not in circuit_ids:
+            warnings.append({"id": device.id, "message": f"Device references missing circuit {device.circuit_id}"})
+        elif device.circuit_id and device.circuit_id not in device.circuit_ids:
             warnings.append({"id": device.id, "message": f"Device circuit_id {device.circuit_id} is not present in circuit membership"})
 
     for circuit in model.circuits:
@@ -389,12 +399,20 @@ def draw_light(msp: Any, device: Device) -> None:
     msp.add_line((device.x - 8, device.y + 8), (device.x + 8, device.y - 8), dxfattribs={"layer": "E-DEVICE"})
 
 
-def circuit_tags_for_device(model: DesignModel, device: Device) -> list[str]:
-    circuit_by_id = {circuit.id: circuit for circuit in model.circuits}
-    return [circuit_by_id[circuit_id].label for circuit_id in device.circuit_ids if circuit_id in circuit_by_id]
+def circuit_ids_for_device(model: DesignModel, device: Device) -> list[str]:
+    circuit_ids = set(model.circuit_by_id)
+    return [circuit_id for circuit_id in device.circuit_ids if circuit_id in circuit_ids]
 
 
-def draw_device(msp: Any, device: Device, circuit_tags: list[str]) -> None:
+def draw_device_label(msp: Any, device: Device, circuit_ids: list[str]) -> None:
+    x = device.x + DEVICE_LABEL_OFFSET[0]
+    y = device.y + DEVICE_LABEL_OFFSET[1]
+    add_text(msp, device.label, (x, y), DEVICE_LABEL_HEIGHT, "E-ANNO")
+    if circuit_ids:
+        add_text(msp, "/".join(circuit_ids), (x, y - DEVICE_LABEL_LINE_GAP), DEVICE_LABEL_HEIGHT, "E-ANNO")
+
+
+def draw_device(msp: Any, device: Device, circuit_ids: list[str]) -> None:
     if device.type == "receptacle":
         draw_receptacle(msp, device)
     elif device.type == "switch":
@@ -403,8 +421,7 @@ def draw_device(msp: Any, device: Device, circuit_tags: list[str]) -> None:
         draw_light(msp, device)
     else:
         msp.add_circle((device.x, device.y), 5, dxfattribs={"layer": "E-DEVICE"})
-    tag_text = "/".join(circuit_tags) if circuit_tags else "--"
-    add_text(msp, f"{device.label} {tag_text}", (device.x + 12, device.y + 8), 5.0)
+    draw_device_label(msp, device, circuit_ids)
 
 
 def loopy_points(points: list[tuple[float, float]]) -> list[tuple[float, float]]:
@@ -465,7 +482,7 @@ def render_dxf(model: DesignModel, path: pathlib.Path) -> None:
         add_text(msp, f"{panel.name} {panel.id}", (panel.x + 16, panel.y - 4), 6, "E-PANEL")
 
     for device in model.devices:
-        draw_device(msp, device, circuit_tags_for_device(model, device))
+        draw_device(msp, device, circuit_ids_for_device(model, device))
 
     devices = model.device_by_id
     panels = model.panel_by_id

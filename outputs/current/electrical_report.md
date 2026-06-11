@@ -15,17 +15,17 @@
 
 ### Light
 
-- `lt_center_01`; label `L1`; type `light`; circuit `ckt_lighting_01` (P1-2); placement absolute `x`/`y`; resolved XY (348, 264) inches = (29'-0", 22'-0"); load 40 W
+- `lt_center_01`; label `LT-1`; type `light`; circuit `ckt_lighting_01` (P1-2); placement absolute `x`/`y`; resolved XY (348, 264) inches = (29'-0", 22'-0"); load 40 W
 
 ### Receptacle
 
-- `rec_west_01`; label `R1`; type `receptacle`; circuit `ckt_receptacles_01` (P1-1); placement absolute `x`/`y`; resolved XY (120, 96) inches = (10'-0", 8'-0"); height 1'-6"; note: West wall general-use receptacle.
-- `rec_south_01`; label `R2`; type `receptacle`; circuit `ckt_receptacles_01` (P1-1); placement wall `W-SOUTH`, along 27'-0" from start, 1'-0" interior; resolved XY (324, 12) inches = (27'-0", 1'-0"); height 1'-6"
-- `rec_east_01`; label `R3`; type `receptacle`; circuit `ckt_receptacles_01` (P1-1); placement absolute `location`; resolved XY (552, 120) inches = (46'-0", 10'-0"); height 1'-6"
+- `rec_west_01`; label `REC-1`; type `receptacle`; circuit `ckt_receptacles_01` (P1-1); placement absolute `x`/`y`; resolved XY (120, 96) inches = (10'-0", 8'-0"); height 1'-6"; note: West wall general-use receptacle.
+- `rec_south_01`; label `REC-2`; type `receptacle`; circuit `ckt_receptacles_01` (P1-1); placement wall `W-SOUTH`, along 27'-0" from start, 1'-0" interior; resolved XY (324, 12) inches = (27'-0", 1'-0"); height 1'-6"
+- `rec_east_01`; label `REC-3`; type `receptacle`; circuit `ckt_receptacles_01` (P1-1); placement absolute `location`; resolved XY (552, 120) inches = (46'-0", 10'-0"); height 1'-6"
 
 ### Switch
 
-- `sw_entry_01`; label `S1`; type `switch`; circuit `ckt_lighting_01` (P1-2); placement absolute `x`/`y`; resolved XY (96, 156) inches = (8'-0", 13'-0"); height 4'-0"; note: Controls center light.
+- `sw_entry_01`; label `SW-1`; type `switch`; circuit `ckt_lighting_01` (P1-2); placement absolute `x`/`y`; resolved XY (96, 156) inches = (8'-0", 13'-0"); height 4'-0"; note: Controls center light.
 
 ## Circuits
 
