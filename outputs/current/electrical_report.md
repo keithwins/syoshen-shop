@@ -3,7 +3,7 @@
 - Project ID: `syoshen_shop`
 - Building: `bldg_shop` A201 Proposed First-Floor Baseline
 - Canonical drawing unit: `inches`
-- Checks: `pass` with 13 warning(s)
+- Checks: `pass` with 12 warning(s)
 
 ## Project Baseline
 
@@ -23,7 +23,7 @@
 
 ## Spaces/Zones
 
-- `ZONE_MAKER_SPACE` Maker Space / Ceramics Studio (shop); note: Inferred from A201 wall geometry and room label; west of fire separation.; devices: `rec_west_01`, `lt_center_01`, `sw_entry_01`, `eq_maker_equipment_01`
+- `ZONE_MAKER_SPACE` Maker Space / Ceramics Studio (shop); note: Inferred from A201 wall geometry and room label; west of fire separation.; devices: `rec_west_01`, `rec_south_01`, `lt_center_01`, `sw_entry_01`, `eq_maker_equipment_01`
 - `ZONE_ADU_LIVING` ADU Living Zone (adu_living); note: Living area inferred from A201 label; open relationship to kitchen should be reviewed.; devices: `rec_east_01`
 - `ZONE_ADU_KITCHEN` ADU Kitchen Zone (kitchen); note: Approximate kitchen zone from A201 label/counter run; TODO verify exact design boundary.; devices: `rec_kitchen_counter_01`, `rec_kitchen_counter_02`, `eq_kitchen_refrigerator_01`, `eq_kitchen_range_01`
 - `ZONE_ADU_BATH_LAUNDRY` ADU Bath / Laundry (bathroom_laundry); note: Inferred from A201 bath/laundry partitions.; devices: `eq_laundry_hpwd_01`
@@ -31,66 +31,37 @@
 
 ## Zone Electrical Program
 
-- `ZONE_MAKER_SPACE` Maker Space / Ceramics Studio (shop); note: Inferred from A201 wall geometry and room label; west of fire separation.; devices: `rec_west_01`, `lt_center_01`, `sw_entry_01`, `eq_maker_equipment_01`
-  - receptacles:
-    - Draft general-use receptacles already shown on the west wall and south wall.
-    - Add dedicated receptacles for maker workbenches, count and spacing TBD.
-  - lighting:
-    - General ambient lighting draft remains centered in the maker space.
-  - switching:
-    - Entry switch controls the center light as a draft placeholder.
-  - equipment_loads:
-    - Dedicated maker equipment placeholder, load unknown.
-  - todo:
-    - Confirm actual tools, benches, and any 240 V equipment needs.
+- Zone membership tolerance for wall-mounted devices: 12 in inward probe before reporting a device outside all known zones.
+- `ZONE_MAKER_SPACE` Maker Space / Ceramics Studio (shop); note: Inferred from A201 wall geometry and room label; west of fire separation.; devices: `rec_west_01`, `rec_south_01`, `lt_center_01`, `sw_entry_01`, `eq_maker_equipment_01`
+  - receptacles: Draft general-use receptacles already shown on the west wall and south wall.; Add dedicated receptacles for maker workbenches, count and spacing TBD.
+  - lighting: General ambient lighting draft remains centered in the maker space.
+  - switching: Entry switch controls the center light as a draft placeholder.
+  - equipment_loads: Dedicated maker equipment placeholder, load unknown.
+  - todo: Confirm actual tools, benches, and any 240 V equipment needs.
 - `ZONE_ADU_LIVING` ADU Living Zone (adu_living); note: Living area inferred from A201 label; open relationship to kitchen should be reviewed.; devices: `rec_east_01`
-  - receptacles:
-    - Draft general receptacles around the living area perimeter.
-    - Existing east-side receptacle remains a placeholder.
-  - lighting:
-    - General living-area lighting remains a draft placeholder.
-  - switching:
-    - Lighting switch intent remains tied to SW-1 for the current draft.
-  - equipment_loads:
-    - None confirmed for the living zone.
-  - todo:
-    - Confirm final furniture wall, TV, and media outlet strategy.
+  - receptacles: Draft general receptacles around the living area perimeter.; Existing east-side receptacle remains a placeholder.
+  - lighting: General living-area lighting remains a draft placeholder.
+  - switching: Lighting switch intent remains tied to SW-1 for the current draft.
+  - equipment_loads: None confirmed for the living zone.
+  - todo: Confirm final furniture wall, TV, and media outlet strategy.
 - `ZONE_ADU_KITCHEN` ADU Kitchen Zone (kitchen); note: Approximate kitchen zone from A201 label/counter run; TODO verify exact design boundary.; devices: `rec_kitchen_counter_01`, `rec_kitchen_counter_02`, `eq_kitchen_refrigerator_01`, `eq_kitchen_range_01`
-  - receptacles:
-    - Draft counter receptacles along the east-side counter run.
-    - Draft refrigerator receptacle placeholder.
-    - Draft range receptacle / appliance feed placeholder.
-  - lighting:
-    - Kitchen ambient lighting remains unresolved.
-  - switching:
-    - Kitchen lighting switching intent TBD.
-  - equipment_loads:
-    - Refrigerator load unknown.
-    - Range load unknown.
-  - todo:
-    - Confirm cabinet layout, appliance widths, and final circuit count.
+  - receptacles: Draft counter receptacles along the east-side counter run.; Draft refrigerator receptacle placeholder.; Draft range receptacle / appliance feed placeholder.
+  - lighting: Kitchen ambient lighting remains unresolved.
+  - switching: Kitchen lighting switching intent TBD.
+  - equipment_loads: Refrigerator load unknown.; Range load unknown.
+  - todo: Confirm cabinet layout, appliance widths, and final circuit count.
 - `ZONE_ADU_BATH_LAUNDRY` ADU Bath / Laundry (bathroom_laundry); note: Inferred from A201 bath/laundry partitions.; devices: `eq_laundry_hpwd_01`
-  - receptacles:
-    - Draft bathroom receptacle count TBD.
-  - lighting:
-    - Bath/laundry light fixture TBD.
-  - switching:
-    - Local switch intent TBD.
-  - equipment_loads:
-    - HP W/D placeholder load unknown.
-  - todo:
-    - Confirm washer/dryer versus combo appliance and venting assumption.
+  - receptacles: Draft bathroom receptacle count TBD.
+  - lighting: Bath/laundry light fixture TBD.
+  - switching: Local switch intent TBD.
+  - equipment_loads: HP W/D placeholder load unknown.
+  - todo: Confirm washer/dryer versus combo appliance and venting assumption.
 - `ZONE_ADU_BEDROOM` ADU Bedroom (bedroom); note: Inferred from A201 bedroom partitions; door opening is intentionally omitted.; devices: `none`
-  - receptacles:
-    - Draft bedroom receptacle count TBD.
-  - lighting:
-    - Bedroom lighting TBD.
-  - switching:
-    - Bedroom switch intent TBD.
-  - equipment_loads:
-    - No dedicated equipment loads confirmed.
-  - todo:
-    - Confirm closet use and wall-based furnishings before setting outlet count.
+  - receptacles: Draft bedroom receptacle count TBD.
+  - lighting: Bedroom lighting TBD.
+  - switching: Bedroom switch intent TBD.
+  - equipment_loads: No dedicated equipment loads confirmed.
+  - todo: Confirm closet use and wall-based furnishings before setting outlet count.
 
 ## Panels
 
@@ -119,7 +90,7 @@
 ### Receptacle
 
 - `rec_west_01`; label `REC-1`; type `receptacle`; circuit `ckt_receptacles_01` (P1-1); zone `ZONE_MAKER_SPACE`; placement absolute `x`/`y`; resolved XY (120, 96) inches = (10'-0", 8'-0"); height 1'-6"; load note: General-use receptacle load not assigned in v0.1.; note: West wall general-use receptacle.
-- `rec_south_01`; label `REC-2`; type `receptacle`; circuit `ckt_receptacles_01` (P1-1); zone `unknown`; placement wall `W-EXT-SOUTH`, along 27'-0" from start, 1'-0" interior; resolved XY (324, 12) inches = (27'-0", 1'-0"); height 1'-6"; load note: General-use receptacle load not assigned in v0.1.
+- `rec_south_01`; label `REC-2`; type `receptacle`; circuit `ckt_receptacles_01` (P1-1); zone `ZONE_MAKER_SPACE`; placement wall `W-EXT-SOUTH`, along 27'-0" from start, 1'-0" interior; resolved XY (324, 12) inches = (27'-0", 1'-0"); height 1'-6"; load note: General-use receptacle load not assigned in v0.1.
 - `rec_east_01`; label `REC-3`; type `receptacle`; circuit `ckt_receptacles_01` (P1-1); zone `ZONE_ADU_LIVING`; placement absolute `location`; resolved XY (552, 120) inches = (46'-0", 10'-0"); height 1'-6"; load note: General-use receptacle load not assigned in v0.1.
 - `rec_kitchen_counter_01`; label `REC-4`; type `receptacle`; circuit `ckt_kitchen_receptacles_01` (P1-3); zone `ZONE_ADU_KITCHEN`; placement absolute `x`/`y`; resolved XY (666, 170) inches = (55'-6", 14'-2"); height 1'-6"; load note: Draft kitchen counter receptacle placeholder.; note: Draft counter receptacle near kitchen east wall run.
 - `rec_kitchen_counter_02`; label `REC-5`; type `receptacle`; circuit `ckt_kitchen_receptacles_01` (P1-3); zone `ZONE_ADU_KITCHEN`; placement absolute `x`/`y`; resolved XY (666, 214) inches = (55'-6", 17'-10"); height 1'-6"; load note: Draft kitchen counter receptacle placeholder.; note: Draft counter receptacle near kitchen east wall run.
@@ -146,7 +117,7 @@
 
 - Device count: 11
 - Circuit count: 3
-- Warnings count: 13
+- Warnings count: 12
 - Output files:
   - `outputs/current/E101_power_plan.dxf`
   - `outputs/current/E102_lighting_plan.dxf`

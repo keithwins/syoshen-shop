@@ -21,6 +21,7 @@ UNCIRCUITIZED_DEVICE_TYPES = {"note", "annotation", "equipment"}
 DEVICE_LABEL_OFFSET = (16, 10)
 DEVICE_LABEL_HEIGHT = 4.0
 DEVICE_LABEL_LINE_GAP = 5.0
+ZONE_WALL_MEMBERSHIP_TOLERANCE = 12.0
 PAPER_SIZES = {
     "ANSI_B": (17.0, 11.0),
     "ARCH_D": (36.0, 24.0),
@@ -768,14 +769,58 @@ def point_in_polygon(point: tuple[float, float], polygon: tuple[tuple[float, flo
     return inside
 
 
+def normalize_report_text(value: str) -> str:
+    return " ".join(value.strip().split())
+
+
+def wall_inward_unit_vector(wall: Wall) -> tuple[float, float]:
+    dx = wall.end[0] - wall.start[0]
+    dy = wall.end[1] - wall.start[1]
+    if abs(dx) >= abs(dy):
+        if wall.interior == "north":
+            return (0.0, 1.0)
+        if wall.interior == "south":
+            return (0.0, -1.0)
+    else:
+        if wall.interior == "east":
+            return (1.0, 0.0)
+        if wall.interior == "west":
+            return (-1.0, 0.0)
+    return (0.0, 0.0)
+
+
+def zone_matches_for_point(model: DesignModel, point: tuple[float, float]) -> list[Space]:
+    matches: list[Space] = []
+    for space in model.spaces:
+        if len(space.boundary) < 3:
+            continue
+        if point_in_polygon(point, space.boundary):
+            matches.append(space)
+    return matches
+
+
 def compute_device_zone_matches(model: DesignModel) -> dict[str, list[Space]]:
     matches: dict[str, list[Space]] = {device.id: [] for device in model.devices}
     for device in model.devices:
-        for space in model.spaces:
-            if len(space.boundary) < 3:
-                continue
-            if point_in_polygon((device.x, device.y), space.boundary):
-                matches[device.id].append(space)
+        direct_matches = zone_matches_for_point(model, (device.x, device.y))
+        if direct_matches:
+            matches[device.id].extend(direct_matches)
+            continue
+        if not device.placement:
+            continue
+        wall = model.wall_by_id.get(str(device.placement.get("wall", "")))
+        if wall is None:
+            continue
+        nx, ny = wall_inward_unit_vector(wall)
+        if nx == 0.0 and ny == 0.0:
+            continue
+        tolerance_point = (
+            device.x + nx * ZONE_WALL_MEMBERSHIP_TOLERANCE,
+            device.y + ny * ZONE_WALL_MEMBERSHIP_TOLERANCE,
+        )
+        tolerance_matches = zone_matches_for_point(model, tolerance_point)
+        if tolerance_matches:
+            matches[device.id].extend(tolerance_matches)
     return matches
 
 
@@ -1548,11 +1593,11 @@ def extract_program_items(space: Space) -> dict[str, list[str]]:
     items: dict[str, list[str]] = {}
     for key, value in space.program.items():
         if isinstance(value, str):
-            items[str(key)] = [value]
+            items[str(key)] = [normalize_report_text(value)]
         elif isinstance(value, list):
-            items[str(key)] = [str(item) for item in value]
+            items[str(key)] = [normalize_report_text(str(item)) for item in value]
         else:
-            items[str(key)] = [str(value)]
+            items[str(key)] = [normalize_report_text(str(value))]
     return items
 
 
@@ -1560,7 +1605,7 @@ def program_contains_draft_text(space: Space) -> bool:
     items = extract_program_items(space)
     for values in items.values():
         for value in values:
-            text = value.lower()
+            text = normalize_report_text(value).lower()
             if any(token in text for token in ("todo", "tbd", "draft", "placeholder", "unknown")):
                 return True
     return False
@@ -1570,7 +1615,7 @@ def format_zone_program_line(space: Space, device_ids: list[str]) -> str:
     devices = ", ".join(f"`{device_id}`" for device_id in device_ids) or "`none`"
     pieces = [f"`{space.id}` {space.name} ({space.type})"]
     if space.note:
-        pieces.append(f"note: {space.note}")
+        pieces.append(f"note: {normalize_report_text(space.note)}")
     pieces.append(f"devices: {devices}")
     return "; ".join(pieces)
 
@@ -1579,6 +1624,7 @@ def zone_program_lines(model: DesignModel, space_devices: dict[str, list[str]]) 
     lines = [
         "## Zone Electrical Program",
         "",
+        f"- Zone membership tolerance for wall-mounted devices: {format_number(ZONE_WALL_MEMBERSHIP_TOLERANCE)} in inward probe before reporting a device outside all known zones.",
     ]
     if not model.spaces:
         lines.append("- `none`")
@@ -1589,14 +1635,12 @@ def zone_program_lines(model: DesignModel, space_devices: dict[str, list[str]]) 
         if program:
             for key in ("receptacles", "lighting", "switching", "equipment_loads", "todo"):
                 if key in program:
-                    lines.append(f"  - {key}:")
-                    for value in program[key]:
-                        lines.append(f"    - {value}")
+                    text = "; ".join(program[key])
+                    lines.append(f"  - {key}: {text}")
             for key, values in program.items():
                 if key not in {"receptacles", "lighting", "switching", "equipment_loads", "todo"}:
-                    lines.append(f"  - {key}:")
-                    for value in values:
-                        lines.append(f"    - {value}")
+                    text = "; ".join(values)
+                    lines.append(f"  - {key}: {text}")
     return lines
 
 

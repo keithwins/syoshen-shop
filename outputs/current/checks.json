@@ -1,6 +1,6 @@
 {
   "status": "pass",
-  "warning_count": 13,
+  "warning_count": 12,
   "blocking_warning_count": 0,
   "warnings": [
     {
@@ -32,11 +32,6 @@
       "id": "ZONE_ADU_BEDROOM",
       "severity": "info",
       "message": "Zone electrical program contains draft/TODO items"
-    },
-    {
-      "id": "rec_south_01",
-      "severity": "info",
-      "message": "Device is outside all known zones"
     },
     {
       "id": "eq_kitchen_refrigerator_01",
