@@ -391,24 +391,62 @@ building:
         - [435.5, 437]
         - [17, 437]
       note: Inferred from A201 wall geometry and room label; west of fire separation.
+      program:
+        receptacles:
+          - Draft general-use receptacles already shown on the west wall and south wall.
+          - Add dedicated receptacles for maker workbenches, count and spacing TBD.
+        lighting:
+          - General ambient lighting draft remains centered in the maker space.
+        switching:
+          - Entry switch controls the center light as a draft placeholder.
+        equipment_loads:
+          - Dedicated maker equipment placeholder, load unknown.
+        todo:
+          - Confirm actual tools, benches, and any 240 V equipment needs.
     - id: ZONE_ADU_LIVING
       name: ADU Living Zone
       type: adu_living
       boundary:
         - [443.5, 19]
-        - [679, 19]
-        - [679, 137]
+        - [654, 19]
+        - [654, 137]
         - [443.5, 137]
       note: Living area inferred from A201 label; open relationship to kitchen should be reviewed.
+      program:
+        receptacles:
+          - Draft general receptacles around the living area perimeter.
+          - Existing east-side receptacle remains a placeholder.
+        lighting:
+          - General living-area lighting remains a draft placeholder.
+        switching:
+          - Lighting switch intent remains tied to SW-1 for the current draft.
+        equipment_loads:
+          - None confirmed for the living zone.
+        todo:
+          - Confirm final furniture wall, TV, and media outlet strategy.
     - id: ZONE_ADU_KITCHEN
       name: ADU Kitchen Zone
       type: kitchen
       boundary:
-        - [654, 137]
-        - [679, 137]
+        - [654, 67]
+        - [679, 67]
         - [679, 245]
         - [654, 245]
       note: Approximate kitchen zone from A201 label/counter run; TODO verify exact design boundary.
+      program:
+        receptacles:
+          - Draft counter receptacles along the east-side counter run.
+          - Draft refrigerator receptacle placeholder.
+          - Draft range receptacle / appliance feed placeholder.
+        lighting:
+          - Kitchen ambient lighting remains unresolved.
+        switching:
+          - Kitchen lighting switching intent TBD.
+        equipment_loads:
+          - Refrigerator load unknown.
+          - Range load unknown.
+        todo:
+          - Confirm cabinet layout, appliance widths, and final circuit count.
     - id: ZONE_ADU_BATH_LAUNDRY
       name: ADU Bath / Laundry
       type: bathroom_laundry
@@ -418,6 +456,17 @@ building:
         - [546, 245]
         - [443.5, 245]
       note: Inferred from A201 bath/laundry partitions.
+      program:
+        receptacles:
+          - Draft bathroom receptacle count TBD.
+        lighting:
+          - Bath/laundry light fixture TBD.
+        switching:
+          - Local switch intent TBD.
+        equipment_loads:
+          - HP W/D placeholder load unknown.
+        todo:
+          - Confirm washer/dryer versus combo appliance and venting assumption.
     - id: ZONE_ADU_BEDROOM
       name: ADU Bedroom
       type: bedroom
@@ -428,6 +477,17 @@ building:
         - [443.5, 437]
         - [443.5, 245]
       note: Inferred from A201 bedroom partitions; door opening is intentionally omitted.
+      program:
+        receptacles:
+          - Draft bedroom receptacle count TBD.
+        lighting:
+          - Bedroom lighting TBD.
+        switching:
+          - Bedroom switch intent TBD.
+        equipment_loads:
+          - No dedicated equipment loads confirmed.
+        todo:
+          - Confirm closet use and wall-based furnishings before setting outlet count.
 
 panels:
   - id: pnl_main
@@ -451,8 +511,10 @@ sheets:
     checked_by: Review Required
     device_types:
       - receptacle
+      - equipment
     circuit_ids:
       - ckt_receptacles_01
+      - ckt_kitchen_receptacles_01
     layers:
       - A-WALL
       - E-PANEL
@@ -544,6 +606,54 @@ devices:
     note: Controls center light.
     x: 96
     y: 156
+  - id: rec_kitchen_counter_01
+    type: receptacle
+    label: REC-4
+    status: draft_placeholder
+    circuit_id: ckt_kitchen_receptacles_01
+    height: 18
+    load_note: Draft kitchen counter receptacle placeholder.
+    note: Draft counter receptacle near kitchen east wall run.
+    x: 666
+    y: 170
+  - id: rec_kitchen_counter_02
+    type: receptacle
+    label: REC-5
+    status: draft_placeholder
+    circuit_id: ckt_kitchen_receptacles_01
+    height: 18
+    load_note: Draft kitchen counter receptacle placeholder.
+    note: Draft counter receptacle near kitchen east wall run.
+    x: 666
+    y: 214
+  - id: eq_kitchen_refrigerator_01
+    type: equipment
+    label: REF-1
+    status: draft_placeholder
+    note: Draft refrigerator placeholder from A201 kitchen context.
+    x: 666
+    y: 84
+  - id: eq_kitchen_range_01
+    type: equipment
+    label: RANGE-1
+    status: draft_placeholder
+    note: Draft range placeholder from A201 kitchen context.
+    x: 666
+    y: 152
+  - id: eq_laundry_hpwd_01
+    type: equipment
+    label: HP W/D-1
+    status: draft_placeholder
+    note: Draft HP W/D placeholder from A201 bath/laundry context.
+    x: 520
+    y: 188
+  - id: eq_maker_equipment_01
+    type: equipment
+    label: MKR-EQ-1
+    status: draft_placeholder
+    note: Draft maker-space equipment placeholder; actual machine list is not yet known.
+    x: 236
+    y: 214
 
 circuits:
   - id: ckt_receptacles_01
@@ -564,6 +674,23 @@ circuits:
       - rec_east_01
     homerun: true
     homerun_from: rec_west_01
+  - id: ckt_kitchen_receptacles_01
+    panel_id: pnl_main
+    breaker: 3
+    label: P1-3
+    voltage: 120
+    poles: 1
+    description: Draft kitchen counter receptacles
+    status: draft_placeholder
+    connection_style: symbolic_loop
+    devices:
+      - rec_kitchen_counter_01
+      - rec_kitchen_counter_02
+    connection_sequence:
+      - rec_kitchen_counter_01
+      - rec_kitchen_counter_02
+    homerun: true
+    homerun_from: rec_kitchen_counter_01
   - id: ckt_lighting_01
     panel_id: pnl_main
     breaker: 2

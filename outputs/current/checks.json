@@ -1,19 +1,70 @@
 {
-  "status": "warning",
-  "warning_count": 3,
-  "blocking_warning_count": 1,
+  "status": "pass",
+  "warning_count": 13,
+  "blocking_warning_count": 0,
   "warnings": [
+    {
+      "id": "ZONE_MAKER_SPACE",
+      "severity": "info",
+      "message": "Zone electrical program contains draft/TODO items"
+    },
+    {
+      "id": "ZONE_ADU_LIVING",
+      "severity": "info",
+      "message": "Zone electrical program contains draft/TODO items"
+    },
     {
       "id": "ZONE_ADU_KITCHEN",
       "severity": "info",
       "message": "Space has unresolved/ambiguous imported geometry note"
     },
     {
+      "id": "ZONE_ADU_KITCHEN",
+      "severity": "info",
+      "message": "Zone electrical program contains draft/TODO items"
+    },
+    {
+      "id": "ZONE_ADU_BATH_LAUNDRY",
+      "severity": "info",
+      "message": "Zone electrical program contains draft/TODO items"
+    },
+    {
+      "id": "ZONE_ADU_BEDROOM",
+      "severity": "info",
+      "message": "Zone electrical program contains draft/TODO items"
+    },
+    {
       "id": "rec_south_01",
+      "severity": "info",
       "message": "Device is outside all known zones"
     },
     {
+      "id": "eq_kitchen_refrigerator_01",
+      "severity": "info",
+      "message": "Equipment placeholder load is unknown"
+    },
+    {
+      "id": "eq_kitchen_range_01",
+      "severity": "info",
+      "message": "Equipment placeholder load is unknown"
+    },
+    {
+      "id": "eq_laundry_hpwd_01",
+      "severity": "info",
+      "message": "Equipment placeholder load is unknown"
+    },
+    {
+      "id": "eq_maker_equipment_01",
+      "severity": "info",
+      "message": "Equipment placeholder load is unknown"
+    },
+    {
       "id": "ckt_receptacles_01",
+      "severity": "info",
+      "message": "Circuit load is unknown (unknown)"
+    },
+    {
+      "id": "ckt_kitchen_receptacles_01",
       "severity": "info",
       "message": "Circuit load is unknown (unknown)"
     }
@@ -27,7 +78,7 @@
     "sheets": 3,
     "walls": 15,
     "spaces": 5,
-    "devices": 5,
-    "circuits": 2
+    "devices": 11,
+    "circuits": 3
   }
 }

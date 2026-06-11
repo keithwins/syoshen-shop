@@ -17,7 +17,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 DEFAULT_SPEC = ROOT / "specs" / "design_spec.yaml"
 OUT_DIR = ROOT / "outputs" / "current"
 CANONICAL_UNITS = "inches"
-UNCIRCUITIZED_DEVICE_TYPES = {"note", "annotation"}
+UNCIRCUITIZED_DEVICE_TYPES = {"note", "annotation", "equipment"}
 DEVICE_LABEL_OFFSET = (16, 10)
 DEVICE_LABEL_HEIGHT = 4.0
 DEVICE_LABEL_LINE_GAP = 5.0
@@ -50,6 +50,7 @@ LEGEND_ENTRIES = {
     "receptacle": "Duplex receptacle",
     "switch": "Switch",
     "light": "Lighting fixture",
+    "equipment": "Equipment placeholder",
     "panel": "Electrical panel",
     "homerun": "Homerun to panel",
     "control_line": "Switch/control line",
@@ -94,6 +95,8 @@ class Space:
     type: str
     boundary: tuple[tuple[float, float], ...]
     note: str | None
+    boundary_error: str | None
+    program: dict[str, Any] | None
 
 
 @dataclass(frozen=True)
@@ -434,6 +437,16 @@ def parse_sheets(data: dict[str, Any]) -> tuple[Sheet, ...]:
     )
 
 
+def parse_space_boundary(item: dict[str, Any], space_id: str) -> tuple[tuple[float, float], ...]:
+    boundary: list[tuple[float, float]] = []
+    for index, point in enumerate(item.get("boundary", [])):
+        try:
+            boundary.append(parse_point(point, f"building.spaces.{space_id}.boundary[{index}]"))
+        except ValueError:
+            continue
+    return tuple(boundary)
+
+
 def parse_reference_geometry(building_data: dict[str, Any]) -> tuple[ReferenceGroup, ...]:
     groups = []
     for group in building_data.get("reference_geometry", []):
@@ -504,16 +517,21 @@ def parse_design_spec(path: pathlib.Path) -> DesignModel:
         )
         for item in building_data.get("walls", [])
     )
-    spaces = tuple(
-        Space(
-            id=str(item["id"]),
-            name=str(item["name"]),
-            type=str(item.get("type", "")),
-            boundary=tuple(parse_point(point, f"building.spaces.{item['id']}.boundary") for point in item.get("boundary", [])),
-            note=str(item["note"]) if item.get("note") else None,
+    spaces_list = []
+    for item in building_data.get("spaces", []):
+        boundary = parse_space_boundary(item, str(item["id"]))
+        spaces_list.append(
+            Space(
+                id=str(item["id"]),
+                name=str(item["name"]),
+                type=str(item.get("type", "")),
+                boundary=boundary,
+                note=str(item["note"]) if item.get("note") else None,
+                boundary_error=None if len(item.get("boundary", [])) == len(boundary) else "malformed boundary points were skipped",
+                program=item.get("program"),
+            )
         )
-        for item in building_data.get("spaces", [])
-    )
+    spaces = tuple(spaces_list)
     footprint = Footprint(
         id=str(building_data["id"]),
         name=str(building_data["name"]),
@@ -819,11 +837,15 @@ def validate(model: DesignModel) -> dict[str, Any]:
 
     for space in model.spaces:
         if len(space.boundary) < 3:
-            warnings.append({"id": space.id, "message": "Space boundary has fewer than 3 points"})
+            warnings.append({"id": space.id, "severity": "info", "message": "Space boundary has fewer than 3 points"})
         elif not all(isinstance(point, tuple) and len(point) == 2 for point in space.boundary):
-            warnings.append({"id": space.id, "message": "Space boundary is malformed"})
+            warnings.append({"id": space.id, "severity": "info", "message": "Space boundary is malformed"})
+        if space.boundary_error:
+            warnings.append({"id": space.id, "severity": "info", "message": "Space boundary is malformed"})
         if space.note and "TODO" in space.note.upper():
             warnings.append({"id": space.id, "severity": "info", "message": "Space has unresolved/ambiguous imported geometry note"})
+        if space.program and program_contains_draft_text(space):
+            warnings.append({"id": space.id, "severity": "info", "message": "Zone electrical program contains draft/TODO items"})
 
     ambiguous_wall_ids = [
         wall.id
@@ -842,10 +864,10 @@ def validate(model: DesignModel) -> dict[str, Any]:
                 warnings.append({"id": device_id, "message": f"Device appears on multiple sheets: {', '.join(assigned_sheets)}"})
         zone_matches = device_zone_matches.get(device_id, [])
         if not zone_matches:
-            warnings.append({"id": device_id, "message": "Device is outside all known zones"})
+            warnings.append({"id": device_id, "severity": "info", "message": "Device is outside all known zones"})
         elif len(zone_matches) > 1:
             zone_text = ", ".join(space.id for space in zone_matches)
-            warnings.append({"id": device_id, "message": f"Device falls in multiple zones: {zone_text}"})
+            warnings.append({"id": device_id, "severity": "info", "message": f"Device falls in multiple zones: {zone_text}"})
 
     for device in model.devices:
         if device.placement:
@@ -856,6 +878,8 @@ def validate(model: DesignModel) -> dict[str, Any]:
                 warnings.append({"id": device.id, "message": "Wall-relative placement is missing offset"})
         if not device.circuit_ids and device.type not in UNCIRCUITIZED_DEVICE_TYPES:
             warnings.append({"id": device.id, "message": "Device is not assigned to a circuit"})
+        if device.type == "equipment" and device.load_va is None and device.load_watts is None:
+            warnings.append({"id": device.id, "severity": "info", "message": "Equipment placeholder load is unknown"})
         if device.circuit_id and device.circuit_id not in circuit_ids:
             warnings.append({"id": device.id, "message": f"Device references missing circuit {device.circuit_id}"})
         elif device.circuit_id and device.circuit_id not in device.circuit_ids:
@@ -957,6 +981,9 @@ def draw_legend_symbol(msp: Any, symbol_type: str, x: float, y: float) -> None:
         msp.add_line((x - 0.07, y + 0.07), (x + 0.07, y - 0.07), dxfattribs={"layer": "E-DEVICE"})
     elif symbol_type == "panel":
         msp.add_lwpolyline([(x - 0.08, y - 0.1), (x + 0.08, y - 0.1), (x + 0.08, y + 0.1), (x - 0.08, y + 0.1)], close=True, dxfattribs={"layer": "E-PANEL"})
+    elif symbol_type == "equipment":
+        msp.add_lwpolyline([(x - 0.09, y - 0.09), (x + 0.09, y - 0.09), (x + 0.09, y + 0.09), (x - 0.09, y + 0.09)], close=True, dxfattribs={"layer": "E-DEVICE"})
+        add_text(msp, "EQ", (x - 0.05, y - 0.04), 0.08, "E-DEVICE")
     elif symbol_type == "homerun":
         msp.add_line((x - 0.14, y), (x + 0.14, y), dxfattribs={"layer": "E-CIRCUIT"})
         draw_arrowhead(msp, (x - 0.14, y), (x + 0.14, y), "E-CIRCUIT", size=0.08)
@@ -1068,6 +1095,13 @@ def draw_device_on_sheet(msp: Any, device: Device, circuit_ids: list[str], layou
         msp.add_circle((x, y), 11 * s, dxfattribs={"layer": "E-DEVICE"})
         msp.add_line((x - 8 * s, y - 8 * s), (x + 8 * s, y + 8 * s), dxfattribs={"layer": "E-DEVICE"})
         msp.add_line((x - 8 * s, y + 8 * s), (x + 8 * s, y - 8 * s), dxfattribs={"layer": "E-DEVICE"})
+    elif device.type == "equipment":
+        msp.add_lwpolyline(
+            [(x - 8 * s, y - 8 * s), (x + 8 * s, y - 8 * s), (x + 8 * s, y + 8 * s), (x - 8 * s, y + 8 * s)],
+            close=True,
+            dxfattribs={"layer": "E-DEVICE"},
+        )
+        add_text(msp, "EQ", (x - 4 * s, y - 4 * s), 8 * s, "E-DEVICE")
     else:
         msp.add_circle((x, y), 5 * s, dxfattribs={"layer": "E-DEVICE"})
 
@@ -1508,6 +1542,64 @@ def space_device_map(model: DesignModel, zone_matches: dict[str, list[Space]]) -
     return mapping
 
 
+def extract_program_items(space: Space) -> dict[str, list[str]]:
+    if not space.program:
+        return {}
+    items: dict[str, list[str]] = {}
+    for key, value in space.program.items():
+        if isinstance(value, str):
+            items[str(key)] = [value]
+        elif isinstance(value, list):
+            items[str(key)] = [str(item) for item in value]
+        else:
+            items[str(key)] = [str(value)]
+    return items
+
+
+def program_contains_draft_text(space: Space) -> bool:
+    items = extract_program_items(space)
+    for values in items.values():
+        for value in values:
+            text = value.lower()
+            if any(token in text for token in ("todo", "tbd", "draft", "placeholder", "unknown")):
+                return True
+    return False
+
+
+def format_zone_program_line(space: Space, device_ids: list[str]) -> str:
+    devices = ", ".join(f"`{device_id}`" for device_id in device_ids) or "`none`"
+    pieces = [f"`{space.id}` {space.name} ({space.type})"]
+    if space.note:
+        pieces.append(f"note: {space.note}")
+    pieces.append(f"devices: {devices}")
+    return "; ".join(pieces)
+
+
+def zone_program_lines(model: DesignModel, space_devices: dict[str, list[str]]) -> list[str]:
+    lines = [
+        "## Zone Electrical Program",
+        "",
+    ]
+    if not model.spaces:
+        lines.append("- `none`")
+        return lines
+    for space in model.spaces:
+        lines.append(f"- {format_zone_program_line(space, space_devices.get(space.id, []))}")
+        program = extract_program_items(space)
+        if program:
+            for key in ("receptacles", "lighting", "switching", "equipment_loads", "todo"):
+                if key in program:
+                    lines.append(f"  - {key}:")
+                    for value in program[key]:
+                        lines.append(f"    - {value}")
+            for key, values in program.items():
+                if key not in {"receptacles", "lighting", "switching", "equipment_loads", "todo"}:
+                    lines.append(f"  - {key}:")
+                    for value in values:
+                        lines.append(f"    - {value}")
+    return lines
+
+
 def write_report(model: DesignModel, checks: dict[str, Any], path: pathlib.Path, output_paths: list[pathlib.Path]) -> None:
     zone_matches = zone_membership_map(model)
     space_devices = space_device_map(model, zone_matches)
@@ -1533,6 +1625,11 @@ def write_report(model: DesignModel, checks: dict[str, Any], path: pathlib.Path,
             lines.append(f"- {format_space_report_line(space, space_devices.get(space.id, []))}")
     else:
         lines.append("- `none`")
+
+    lines.extend([
+        "",
+    ])
+    lines.extend(zone_program_lines(model, space_devices))
 
     lines.extend([
         "",
