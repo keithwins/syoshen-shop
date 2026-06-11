@@ -69,6 +69,7 @@ devices:
     type: light
     label: LT-1
     circuit_id: ckt_lighting_01
+    controlled_by: sw_entry_01
     load_watts: 40
     x: 348
     y: 264
@@ -77,6 +78,8 @@ devices:
     label: SW-1
     circuit_id: ckt_lighting_01
     height: 48
+    controls:
+      - lt_center_01
     note: Controls center light.
     x: 96
     y: 156
@@ -86,16 +89,27 @@ circuits:
     panel_id: pnl_main
     breaker: 1
     label: P1-1
+    connection_style: symbolic_loop
     devices:
       - rec_west_01
       - rec_south_01
       - rec_east_01
+    connection_sequence:
+      - rec_west_01
+      - rec_south_01
+      - rec_east_01
+    homerun: true
     homerun_from: rec_west_01
   - id: ckt_lighting_01
     panel_id: pnl_main
     breaker: 2
     label: P1-2
+    connection_style: homerun_only
     devices:
       - sw_entry_01
       - lt_center_01
+    connection_sequence:
+      - sw_entry_01
+      - lt_center_01
+    homerun: true
     homerun_from: sw_entry_01

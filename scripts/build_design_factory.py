@@ -27,6 +27,7 @@ LAYERS = {
     "E-PANEL": (2, "Electrical panels"),
     "E-DEVICE": (3, "Electrical devices"),
     "E-CIRCUIT": (4, "Symbolic circuit wiring"),
+    "E-CONTROL": (5, "Switch legs and control relationships"),
     "E-HOMERUN": (1, "Homerun tags and leaders"),
     "E-ANNO": (6, "Electrical annotation"),
 }
@@ -83,6 +84,10 @@ class Device:
     height: float | None
     load_va: float | None
     load_watts: float | None
+    controls: tuple[str, ...]
+    controlled_by: str | None
+    always_on: bool
+    unswitched: bool
     circuit_ids: tuple[str, ...]
 
 
@@ -90,10 +95,14 @@ class Device:
 class Circuit:
     id: str
     panel_id: str
-    breaker: int
+    breaker: int | None
     label: str
     devices: tuple[str, ...]
-    homerun_from: str
+    connection_sequence: tuple[str, ...]
+    connection_style: str
+    homerun: bool
+    homerun_target: str | None
+    route_points: tuple[Any, ...]
 
 
 @dataclass(frozen=True)
@@ -229,6 +238,22 @@ def parse_optional_float(item: dict[str, Any], key: str, field: str) -> float | 
     return as_float(item[key], field)
 
 
+def parse_optional_int(item: dict[str, Any], key: str) -> int | None:
+    if key not in item or item[key] is None:
+        return None
+    return int(item[key])
+
+
+def parse_bool(value: Any, default: bool = False) -> bool:
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in {"1", "true", "yes", "y"}
+    return bool(value)
+
+
 def parse_design_spec(path: pathlib.Path) -> DesignModel:
     with path.open("r", encoding="utf-8") as handle:
         data = yaml.safe_load(handle)
@@ -276,10 +301,14 @@ def parse_design_spec(path: pathlib.Path) -> DesignModel:
         Circuit(
             id=str(item["id"]),
             panel_id=str(item["panel_id"]),
-            breaker=int(item["breaker"]),
+            breaker=parse_optional_int(item, "breaker"),
             label=str(item["label"]),
             devices=tuple(str(device_id) for device_id in item.get("devices", [])),
-            homerun_from=str(item["homerun_from"]),
+            connection_sequence=tuple(str(device_id) for device_id in item.get("connection_sequence", item.get("devices", []))),
+            connection_style=str(item.get("connection_style", "symbolic_loop")),
+            homerun=parse_bool(item.get("homerun"), default="homerun_from" in item or "homerun_target" in item),
+            homerun_target=str(item["homerun_target"]) if item.get("homerun_target") else str(item["homerun_from"]) if item.get("homerun_from") else None,
+            route_points=tuple(item.get("route_points", [])),
         )
         for item in data.get("circuits", [])
     )
@@ -307,6 +336,10 @@ def parse_design_spec(path: pathlib.Path) -> DesignModel:
                 height=parse_optional_length(item, "height", f"devices.{device_id}.height"),
                 load_va=parse_optional_float(item, "load_va", f"devices.{device_id}.load_va"),
                 load_watts=parse_optional_float(item, "load_watts", f"devices.{device_id}.load_watts"),
+                controls=tuple(str(control_id) for control_id in item.get("controls", [])),
+                controlled_by=str(item["controlled_by"]) if item.get("controlled_by") else None,
+                always_on=parse_bool(item.get("always_on"), default=False),
+                unswitched=parse_bool(item.get("unswitched"), default=False),
                 circuit_ids=tuple(device_circuit_ids.get(device_id, [])),
             )
         )
@@ -340,17 +373,40 @@ def validate(model: DesignModel) -> dict[str, Any]:
             warnings.append({"id": device.id, "message": f"Device references missing circuit {device.circuit_id}"})
         elif device.circuit_id and device.circuit_id not in device.circuit_ids:
             warnings.append({"id": device.id, "message": f"Device circuit_id {device.circuit_id} is not present in circuit membership"})
+        if device.type == "switch":
+            for controlled_id in device.controls:
+                if controlled_id not in device_ids:
+                    warnings.append({"id": device.id, "message": f"Switch controls missing device {controlled_id}"})
+        if device.type == "light":
+            if not device.circuit_ids:
+                warnings.append({"id": device.id, "message": "Light has no circuit"})
+            if not device.controlled_by and not device.always_on and not device.unswitched:
+                warnings.append({"id": device.id, "message": "Light has no controlling switch"})
+            elif device.controlled_by and device.controlled_by not in device_ids:
+                warnings.append({"id": device.id, "message": f"Light controlled_by references missing switch {device.controlled_by}"})
 
     for circuit in model.circuits:
         if not circuit.devices:
             warnings.append({"id": circuit.id, "message": "Circuit has no devices"})
         if circuit.panel_id not in panel_ids:
             warnings.append({"id": circuit.id, "message": f"Unknown panel {circuit.panel_id}"})
-        if circuit.homerun_from not in device_ids:
-            warnings.append({"id": circuit.id, "message": f"Unknown homerun device {circuit.homerun_from}"})
+        if circuit.connection_style == "symbolic_loop" and len(circuit.connection_sequence) < 2:
+            warnings.append({"id": circuit.id, "message": "symbolic_loop connection style needs at least 2 devices"})
+        if circuit.homerun and circuit.homerun_target and circuit.homerun_target not in device_ids:
+            warnings.append({"id": circuit.id, "message": f"Unknown homerun target device {circuit.homerun_target}"})
         for device_id in circuit.devices:
             if device_id not in device_ids:
                 warnings.append({"id": circuit.id, "message": f"Unknown device {device_id}"})
+        for device_id in circuit.connection_sequence:
+            if device_id not in device_ids:
+                warnings.append({"id": circuit.id, "message": f"Connection sequence references missing device {device_id}"})
+            elif device_id not in circuit.devices:
+                warnings.append({"id": circuit.id, "message": f"Connection sequence includes device {device_id} not on this circuit"})
+        for index, point in enumerate(circuit.route_points):
+            try:
+                parse_point(point, f"circuits.{circuit.id}.route_points[{index}]")
+            except ValueError:
+                warnings.append({"id": circuit.id, "message": f"Route point {index} is malformed"})
 
     return {
         "status": "pass" if not warnings else "warning",
@@ -371,6 +427,8 @@ def validate(model: DesignModel) -> dict[str, Any]:
 def add_layers(doc: ezdxf.EzDxf) -> None:
     for name, (color, description) in LAYERS.items():
         layer = doc.layers.add(name, color=color)
+        if name == "E-CONTROL" and "DASHED" in doc.linetypes:
+            layer.dxf.linetype = "DASHED"
         try:
             layer.description = description
         except Exception:
@@ -449,11 +507,66 @@ def loopy_points(points: list[tuple[float, float]]) -> list[tuple[float, float]]
     return result
 
 
+def draw_arrowhead(msp: Any, start: tuple[float, float], end: tuple[float, float], layer: str) -> None:
+    sx, sy = start
+    ex, ey = end
+    dx = ex - sx
+    dy = ey - sy
+    length = math.hypot(dx, dy)
+    if length == 0:
+        return
+    ux = dx / length
+    uy = dy / length
+    px = -uy
+    py = ux
+    size = 8
+    base = (ex - ux * size, ey - uy * size)
+    left = (base[0] + px * size * 0.45, base[1] + py * size * 0.45)
+    right = (base[0] - px * size * 0.45, base[1] - py * size * 0.45)
+    msp.add_line(end, left, dxfattribs={"layer": layer})
+    msp.add_line(end, right, dxfattribs={"layer": layer})
+
+
 def draw_homerun(msp: Any, circuit: Circuit, panel: Panel, source: Device) -> None:
     start = (source.x, source.y)
     end = (panel.x, panel.y)
-    msp.add_line(start, end, dxfattribs={"layer": "E-HOMERUN"})
-    add_text(msp, f"HR {circuit.label} -> {panel.id}", ((start[0] + end[0]) / 2 + 8, (start[1] + end[1]) / 2 + 8), 6, "E-HOMERUN")
+    msp.add_line(start, end, dxfattribs={"layer": "E-CIRCUIT"})
+    draw_arrowhead(msp, start, end, "E-CIRCUIT")
+    add_text(msp, f"HR {circuit.id} -> {panel.id}", ((start[0] + end[0]) / 2 + 8, (start[1] + end[1]) / 2 + 8), 5, "E-ANNO")
+
+
+def draw_control_relationships(msp: Any, model: DesignModel) -> None:
+    devices = model.device_by_id
+    for switch in model.devices:
+        if switch.type != "switch":
+            continue
+        for controlled_id in switch.controls:
+            controlled = devices.get(controlled_id)
+            if controlled is None:
+                continue
+            msp.add_line((switch.x, switch.y), (controlled.x, controlled.y), dxfattribs={"layer": "E-CONTROL"})
+            midpoint = ((switch.x + controlled.x) / 2 + 6, (switch.y + controlled.y) / 2 + 6)
+            add_text(msp, f"{switch.label}->{controlled.label}", midpoint, 4, "E-ANNO")
+
+
+def should_draw_homerun(circuit: Circuit) -> bool:
+    return circuit.homerun and circuit.connection_style in {"symbolic_loop", "homerun_only"}
+
+
+def render_circuit(msp: Any, model: DesignModel, circuit: Circuit) -> None:
+    devices = model.device_by_id
+    panels = model.panel_by_id
+
+    if circuit.connection_style == "symbolic_loop":
+        sequence_devices = [devices[device_id] for device_id in circuit.connection_sequence if device_id in devices]
+        if len(sequence_devices) > 1:
+            msp.add_lwpolyline(
+                loopy_points([(device.x, device.y) for device in sequence_devices]),
+                dxfattribs={"layer": "E-CIRCUIT"},
+            )
+
+    if should_draw_homerun(circuit) and circuit.panel_id in panels and circuit.homerun_target in devices:
+        draw_homerun(msp, circuit, panels[circuit.panel_id], devices[circuit.homerun_target])
 
 
 def render_dxf(model: DesignModel, path: pathlib.Path) -> None:
@@ -484,17 +597,10 @@ def render_dxf(model: DesignModel, path: pathlib.Path) -> None:
     for device in model.devices:
         draw_device(msp, device, circuit_ids_for_device(model, device))
 
-    devices = model.device_by_id
-    panels = model.panel_by_id
+    draw_control_relationships(msp, model)
+
     for circuit in model.circuits:
-        circuit_devices = [devices[device_id] for device_id in circuit.devices if device_id in devices]
-        if len(circuit_devices) > 1:
-            msp.add_lwpolyline(
-                loopy_points([(device.x, device.y) for device in circuit_devices]),
-                dxfattribs={"layer": "E-CIRCUIT"},
-            )
-        if circuit.panel_id in panels and circuit.homerun_from in devices:
-            draw_homerun(msp, circuit, panels[circuit.panel_id], devices[circuit.homerun_from])
+        render_circuit(msp, model, circuit)
 
     path.parent.mkdir(parents=True, exist_ok=True)
     doc.saveas(path)
@@ -539,9 +645,47 @@ def format_device_report_line(model: DesignModel, device: Device) -> str:
         parts.append(f"load {format_number(device.load_va)} VA")
     if device.load_watts is not None:
         parts.append(f"load {format_number(device.load_watts)} W")
+    if device.controlled_by:
+        controller = model.device_by_id.get(device.controlled_by)
+        controller_text = f"`{controller.label}` (`{controller.id}`)" if controller else f"`{device.controlled_by}`"
+        parts.append(f"controlled_by {controller_text}")
+    if device.controls:
+        labels = []
+        for controlled_id in device.controls:
+            controlled = model.device_by_id.get(controlled_id)
+            labels.append(f"`{controlled.label}` (`{controlled.id}`)" if controlled else f"`{controlled_id}`")
+        parts.append(f"controls {', '.join(labels)}")
     if device.note:
         parts.append(f"note: {device.note}")
     return "; ".join(parts)
+
+
+def warnings_for_id(checks: dict[str, Any], item_id: str) -> list[str]:
+    return [warning["message"] for warning in checks.get("warnings", []) if warning.get("id") == item_id]
+
+
+def homerun_drawn_text(model: DesignModel, circuit: Circuit) -> str:
+    if not should_draw_homerun(circuit):
+        return "no"
+    if circuit.panel_id not in model.panel_by_id:
+        return "no, missing panel"
+    if not circuit.homerun_target or circuit.homerun_target not in model.device_by_id:
+        return "no, missing target"
+    return f"yes, from `{circuit.homerun_target}`"
+
+
+def format_circuit_report_line(model: DesignModel, checks: dict[str, Any], circuit: Circuit) -> str:
+    breaker = circuit.breaker if circuit.breaker is not None else "none"
+    device_list = ", ".join(f"`{device_id}`" for device_id in circuit.devices) or "`none`"
+    sequence = ", ".join(f"`{device_id}`" for device_id in circuit.connection_sequence) or "`none`"
+    warnings = warnings_for_id(checks, circuit.id)
+    warning_text = "; ".join(warnings) if warnings else "none"
+    return (
+        f"`{circuit.id}` {circuit.label}: panel `{circuit.panel_id}`, breaker {breaker}; "
+        f"devices in order {device_list}; connection sequence {sequence}; "
+        f"connection style `{circuit.connection_style}`; homerun drawn {homerun_drawn_text(model, circuit)}; "
+        f"warnings: {warning_text}"
+    )
 
 
 def write_report(model: DesignModel, checks: dict[str, Any], path: pathlib.Path, output_paths: list[pathlib.Path]) -> None:
@@ -569,8 +713,7 @@ def write_report(model: DesignModel, checks: dict[str, Any], path: pathlib.Path,
 
     lines.extend(["", "## Circuits", ""])
     for circuit in model.circuits:
-        device_list = ", ".join(f"`{device_id}`" for device_id in circuit.devices)
-        lines.append(f"- `{circuit.id}` {circuit.label}: panel `{circuit.panel_id}`, breaker {circuit.breaker}, devices {device_list}")
+        lines.append(f"- {format_circuit_report_line(model, checks, circuit)}")
 
     lines.extend(
         [

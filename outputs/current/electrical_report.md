@@ -15,7 +15,7 @@
 
 ### Light
 
-- `lt_center_01`; label `LT-1`; type `light`; circuit `ckt_lighting_01` (P1-2); placement absolute `x`/`y`; resolved XY (348, 264) inches = (29'-0", 22'-0"); load 40 W
+- `lt_center_01`; label `LT-1`; type `light`; circuit `ckt_lighting_01` (P1-2); placement absolute `x`/`y`; resolved XY (348, 264) inches = (29'-0", 22'-0"); load 40 W; controlled_by `SW-1` (`sw_entry_01`)
 
 ### Receptacle
 
@@ -25,12 +25,12 @@
 
 ### Switch
 
-- `sw_entry_01`; label `SW-1`; type `switch`; circuit `ckt_lighting_01` (P1-2); placement absolute `x`/`y`; resolved XY (96, 156) inches = (8'-0", 13'-0"); height 4'-0"; note: Controls center light.
+- `sw_entry_01`; label `SW-1`; type `switch`; circuit `ckt_lighting_01` (P1-2); placement absolute `x`/`y`; resolved XY (96, 156) inches = (8'-0", 13'-0"); height 4'-0"; controls `LT-1` (`lt_center_01`); note: Controls center light.
 
 ## Circuits
 
-- `ckt_receptacles_01` P1-1: panel `pnl_main`, breaker 1, devices `rec_west_01`, `rec_south_01`, `rec_east_01`
-- `ckt_lighting_01` P1-2: panel `pnl_main`, breaker 2, devices `sw_entry_01`, `lt_center_01`
+- `ckt_receptacles_01` P1-1: panel `pnl_main`, breaker 1; devices in order `rec_west_01`, `rec_south_01`, `rec_east_01`; connection sequence `rec_west_01`, `rec_south_01`, `rec_east_01`; connection style `symbolic_loop`; homerun drawn yes, from `rec_west_01`; warnings: none
+- `ckt_lighting_01` P1-2: panel `pnl_main`, breaker 2; devices in order `sw_entry_01`, `lt_center_01`; connection sequence `sw_entry_01`, `lt_center_01`; connection style `homerun_only`; homerun drawn yes, from `sw_entry_01`; warnings: none
 
 ## Generated Summary
 
