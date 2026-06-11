@@ -3,7 +3,7 @@
 - Project ID: `syoshen_shop`
 - Building: `bldg_shop` A201 Proposed First-Floor Baseline
 - Canonical drawing unit: `inches`
-- Checks: `pass` with 2 warning(s)
+- Checks: `warning` with 3 warning(s)
 
 ## Project Baseline
 
@@ -21,6 +21,14 @@
 - Circuit count: 2
 - Sheets generated: `E101`, `E102`, `E201`
 
+## Spaces/Zones
+
+- `ZONE_MAKER_SPACE` Maker Space / Ceramics Studio (shop); note: Inferred from A201 wall geometry and room label; west of fire separation.; devices: `rec_west_01`, `lt_center_01`, `sw_entry_01`
+- `ZONE_ADU_LIVING` ADU Living Zone (adu_living); note: Living area inferred from A201 label; open relationship to kitchen should be reviewed.; devices: `rec_east_01`
+- `ZONE_ADU_KITCHEN` ADU Kitchen Zone (kitchen); note: Approximate kitchen zone from A201 label/counter run; TODO verify exact design boundary.; devices: `none`
+- `ZONE_ADU_BATH_LAUNDRY` ADU Bath / Laundry (bathroom_laundry); note: Inferred from A201 bath/laundry partitions.; devices: `none`
+- `ZONE_ADU_BEDROOM` ADU Bedroom (bedroom); note: Inferred from A201 bedroom partitions; door opening is intentionally omitted.; devices: `none`
+
 ## Panels
 
 - `pnl_main` Main Panel at (72, 384)
@@ -36,17 +44,17 @@
 
 ### Light
 
-- `lt_center_01`; label `LT-1`; type `light`; circuit `ckt_lighting_01` (P1-2); placement absolute `x`/`y`; resolved XY (348, 264) inches = (29'-0", 22'-0"); load 40 W; controlled_by `SW-1` (`sw_entry_01`)
+- `lt_center_01`; label `LT-1`; type `light`; circuit `ckt_lighting_01` (P1-2); zone `ZONE_MAKER_SPACE`; placement absolute `x`/`y`; resolved XY (348, 264) inches = (29'-0", 22'-0"); load 40 W; controlled_by `SW-1` (`sw_entry_01`)
 
 ### Receptacle
 
-- `rec_west_01`; label `REC-1`; type `receptacle`; circuit `ckt_receptacles_01` (P1-1); placement absolute `x`/`y`; resolved XY (120, 96) inches = (10'-0", 8'-0"); height 1'-6"; load note: General-use receptacle load not assigned in v0.1.; note: West wall general-use receptacle.
-- `rec_south_01`; label `REC-2`; type `receptacle`; circuit `ckt_receptacles_01` (P1-1); placement wall `W-EXT-SOUTH`, along 27'-0" from start, 1'-0" interior; resolved XY (324, 12) inches = (27'-0", 1'-0"); height 1'-6"; load note: General-use receptacle load not assigned in v0.1.
-- `rec_east_01`; label `REC-3`; type `receptacle`; circuit `ckt_receptacles_01` (P1-1); placement absolute `location`; resolved XY (552, 120) inches = (46'-0", 10'-0"); height 1'-6"; load note: General-use receptacle load not assigned in v0.1.
+- `rec_west_01`; label `REC-1`; type `receptacle`; circuit `ckt_receptacles_01` (P1-1); zone `ZONE_MAKER_SPACE`; placement absolute `x`/`y`; resolved XY (120, 96) inches = (10'-0", 8'-0"); height 1'-6"; load note: General-use receptacle load not assigned in v0.1.; note: West wall general-use receptacle.
+- `rec_south_01`; label `REC-2`; type `receptacle`; circuit `ckt_receptacles_01` (P1-1); zone `unknown`; placement wall `W-EXT-SOUTH`, along 27'-0" from start, 1'-0" interior; resolved XY (324, 12) inches = (27'-0", 1'-0"); height 1'-6"; load note: General-use receptacle load not assigned in v0.1.
+- `rec_east_01`; label `REC-3`; type `receptacle`; circuit `ckt_receptacles_01` (P1-1); zone `ZONE_ADU_LIVING`; placement absolute `location`; resolved XY (552, 120) inches = (46'-0", 10'-0"); height 1'-6"; load note: General-use receptacle load not assigned in v0.1.
 
 ### Switch
 
-- `sw_entry_01`; label `SW-1`; type `switch`; circuit `ckt_lighting_01` (P1-2); placement absolute `x`/`y`; resolved XY (96, 156) inches = (8'-0", 13'-0"); height 4'-0"; controls `LT-1` (`lt_center_01`); note: Controls center light.
+- `sw_entry_01`; label `SW-1`; type `switch`; circuit `ckt_lighting_01` (P1-2); zone `ZONE_MAKER_SPACE`; placement absolute `x`/`y`; resolved XY (96, 156) inches = (8'-0", 13'-0"); height 4'-0"; controls `LT-1` (`lt_center_01`); note: Controls center light.
 
 ## Circuits
 
@@ -64,7 +72,7 @@
 
 - Device count: 5
 - Circuit count: 2
-- Warnings count: 2
+- Warnings count: 3
 - Output files:
   - `outputs/current/E101_power_plan.dxf`
   - `outputs/current/E102_lighting_plan.dxf`

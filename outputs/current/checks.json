@@ -1,12 +1,16 @@
 {
-  "status": "pass",
-  "warning_count": 2,
-  "blocking_warning_count": 0,
+  "status": "warning",
+  "warning_count": 3,
+  "blocking_warning_count": 1,
   "warnings": [
     {
       "id": "ZONE_ADU_KITCHEN",
       "severity": "info",
       "message": "Space has unresolved/ambiguous imported geometry note"
+    },
+    {
+      "id": "rec_south_01",
+      "message": "Device is outside all known zones"
     },
     {
       "id": "ckt_receptacles_01",

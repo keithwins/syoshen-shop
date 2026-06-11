@@ -235,6 +235,12 @@ class DesignModel:
         return {sheet.id: sheet for sheet in self.sheets}
 
 
+@dataclass(frozen=True)
+class DeviceZoneMatch:
+    device_id: str
+    zone_ids: tuple[str, ...]
+
+
 def as_float(value: Any, field: str) -> float:
     if not isinstance(value, (int, float)):
         raise ValueError(f"{field} must be a number")
@@ -725,6 +731,36 @@ def sheet_len(layout: SheetLayout, value: float) -> float:
     return value * layout.scale_factor
 
 
+def point_in_polygon(point: tuple[float, float], polygon: tuple[tuple[float, float], ...]) -> bool:
+    x, y = point
+    inside = False
+    if len(polygon) < 3:
+        return False
+    points = list(polygon)
+    for i in range(len(points)):
+        x1, y1 = points[i]
+        x2, y2 = points[(i + 1) % len(points)]
+        if ((y1 > y) != (y2 > y)):
+            denom = y2 - y1
+            if denom == 0:
+                continue
+            x_intersect = (x2 - x1) * (y - y1) / denom + x1
+            if x < x_intersect:
+                inside = not inside
+    return inside
+
+
+def compute_device_zone_matches(model: DesignModel) -> dict[str, list[Space]]:
+    matches: dict[str, list[Space]] = {device.id: [] for device in model.devices}
+    for device in model.devices:
+        for space in model.spaces:
+            if len(space.boundary) < 3:
+                continue
+            if point_in_polygon((device.x, device.y), space.boundary):
+                matches[device.id].append(space)
+    return matches
+
+
 def validate(model: DesignModel) -> dict[str, Any]:
     warnings: list[dict[str, str]] = []
     panel_ids = set(model.panel_by_id)
@@ -733,6 +769,7 @@ def validate(model: DesignModel) -> dict[str, Any]:
     circuit_ids = set(model.circuit_by_id)
     known_device_types = {device.type for device in model.devices}
     device_sheet_ids: dict[str, list[str]] = {device.id: [] for device in model.devices}
+    device_zone_matches = compute_device_zone_matches(model)
 
     for sheet in model.sheets:
         if not sheet.title:
@@ -783,6 +820,8 @@ def validate(model: DesignModel) -> dict[str, Any]:
     for space in model.spaces:
         if len(space.boundary) < 3:
             warnings.append({"id": space.id, "message": "Space boundary has fewer than 3 points"})
+        elif not all(isinstance(point, tuple) and len(point) == 2 for point in space.boundary):
+            warnings.append({"id": space.id, "message": "Space boundary is malformed"})
         if space.note and "TODO" in space.note.upper():
             warnings.append({"id": space.id, "severity": "info", "message": "Space has unresolved/ambiguous imported geometry note"})
 
@@ -801,6 +840,12 @@ def validate(model: DesignModel) -> dict[str, Any]:
             duplicate_allowed = any(model.sheet_by_id[sheet_id].allow_duplicate_devices for sheet_id in assigned_sheets)
             if not duplicate_allowed:
                 warnings.append({"id": device_id, "message": f"Device appears on multiple sheets: {', '.join(assigned_sheets)}"})
+        zone_matches = device_zone_matches.get(device_id, [])
+        if not zone_matches:
+            warnings.append({"id": device_id, "message": "Device is outside all known zones"})
+        elif len(zone_matches) > 1:
+            zone_text = ", ".join(space.id for space in zone_matches)
+            warnings.append({"id": device_id, "message": f"Device falls in multiple zones: {zone_text}"})
 
     for device in model.devices:
         if device.placement:
@@ -1296,14 +1341,16 @@ def placement_text_for_device(device: Device) -> str:
     return "absolute `x`/`y`"
 
 
-def format_device_report_line(model: DesignModel, device: Device) -> str:
+def format_device_report_line(model: DesignModel, device: Device, zone_matches: list[Space]) -> str:
     raw_xy = format_point_raw((device.x, device.y))
     arch_xy = format_point_arch((device.x, device.y))
+    zone_text = ", ".join(f"`{space.id}`" for space in zone_matches) if zone_matches else "`unknown`"
     parts = [
         f"`{device.id}`",
         f"label `{device.label}`",
         f"type `{device.type}`",
         f"circuit {circuit_text_for_device(model, device)}",
+        f"zone {zone_text}",
         f"placement {placement_text_for_device(device)}",
         f"resolved XY {raw_xy} {CANONICAL_UNITS} = {arch_xy}",
     ]
@@ -1413,6 +1460,12 @@ def sheet_summary_line(model: DesignModel, sheet: Sheet) -> str:
     )
 
 
+def format_space_report_line(space: Space, device_ids: list[str]) -> str:
+    note = f"; note: {space.note}" if space.note else ""
+    devices = ", ".join(f"`{device_id}`" for device_id in device_ids) or "`none`"
+    return f"`{space.id}` {space.name} ({space.type}){note}; devices: {devices}"
+
+
 def project_baseline_lines(model: DesignModel) -> list[str]:
     wall_ids = ", ".join(f"`{wall.id}`" for wall in model.footprint.walls) or "`none`"
     sheet_ids = ", ".join(f"`{sheet.id}`" for sheet in model.sheets) or "`none`"
@@ -1443,7 +1496,21 @@ def project_baseline_lines(model: DesignModel) -> list[str]:
     return lines
 
 
+def zone_membership_map(model: DesignModel) -> dict[str, list[Space]]:
+    return compute_device_zone_matches(model)
+
+
+def space_device_map(model: DesignModel, zone_matches: dict[str, list[Space]]) -> dict[str, list[str]]:
+    mapping: dict[str, list[str]] = {space.id: [] for space in model.spaces}
+    for device in model.devices:
+        for space in zone_matches.get(device.id, []):
+            mapping.setdefault(space.id, []).append(device.id)
+    return mapping
+
+
 def write_report(model: DesignModel, checks: dict[str, Any], path: pathlib.Path, output_paths: list[pathlib.Path]) -> None:
+    zone_matches = zone_membership_map(model)
+    space_devices = space_device_map(model, zone_matches)
     lines = [
         f"# {model.project.name} Electrical Report",
         "",
@@ -1455,6 +1522,17 @@ def write_report(model: DesignModel, checks: dict[str, Any], path: pathlib.Path,
     ]
 
     lines.extend(project_baseline_lines(model))
+
+    lines.extend([
+        "",
+        "## Spaces/Zones",
+        "",
+    ])
+    if model.spaces:
+        for space in model.spaces:
+            lines.append(f"- {format_space_report_line(space, space_devices.get(space.id, []))}")
+    else:
+        lines.append("- `none`")
 
     lines.extend([
         "",
@@ -1473,7 +1551,7 @@ def write_report(model: DesignModel, checks: dict[str, Any], path: pathlib.Path,
     for device_type in device_types:
         lines.extend(["", f"### {device_type.title()}", ""])
         for device in [item for item in model.devices if item.type == device_type]:
-            lines.append(f"- {format_device_report_line(model, device)}")
+            lines.append(f"- {format_device_report_line(model, device, zone_matches.get(device.id, []))}")
 
     lines.extend(["", "## Circuits", ""])
     for circuit in model.circuits:
