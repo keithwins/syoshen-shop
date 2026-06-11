@@ -123,4 +123,5 @@
   - `outputs/current/E102_lighting_plan.dxf`
   - `outputs/current/electrical_report.md`
   - `outputs/current/panel_schedule.md`
+  - `outputs/current/electrical_review_worksheet.md`
   - `outputs/current/checks.json`

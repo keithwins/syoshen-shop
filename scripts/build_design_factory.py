@@ -1587,6 +1587,22 @@ def space_device_map(model: DesignModel, zone_matches: dict[str, list[Space]]) -
     return mapping
 
 
+def space_circuit_map(model: DesignModel, space_devices: dict[str, list[str]]) -> dict[str, list[str]]:
+    circuit_ids_by_space: dict[str, list[str]] = {space.id: [] for space in model.spaces}
+    device_by_id = model.device_by_id
+    for space in model.spaces:
+        seen: set[str] = set()
+        for device_id in space_devices.get(space.id, []):
+            device = device_by_id.get(device_id)
+            if device is None:
+                continue
+            for circuit_id in device.circuit_ids:
+                if circuit_id not in seen and circuit_id in model.circuit_by_id:
+                    circuit_ids_by_space[space.id].append(circuit_id)
+                    seen.add(circuit_id)
+    return circuit_ids_by_space
+
+
 def extract_program_items(space: Space) -> dict[str, list[str]]:
     if not space.program:
         return {}
@@ -1609,6 +1625,10 @@ def program_contains_draft_text(space: Space) -> bool:
             if any(token in text for token in ("todo", "tbd", "draft", "placeholder", "unknown")):
                 return True
     return False
+
+
+def draft_todo_zone_count(model: DesignModel) -> int:
+    return sum(1 for space in model.spaces if space.program and program_contains_draft_text(space))
 
 
 def format_zone_program_line(space: Space, device_ids: list[str]) -> str:
@@ -1718,6 +1738,168 @@ def write_report(model: DesignModel, checks: dict[str, Any], path: pathlib.Path,
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def equipment_placeholder_count(model: DesignModel) -> int:
+    return sum(1 for device in model.devices if device.type == "equipment")
+
+
+def unresolved_load_count(model: DesignModel) -> int:
+    unresolved_devices = sum(1 for device in model.devices if device.type == "equipment" and device.load_va is None and device.load_watts is None)
+    unresolved_circuits = sum(1 for circuit in model.circuits if circuit_load_va(model, circuit)[0] is None)
+    return unresolved_devices + unresolved_circuits
+
+
+def review_zone_title(space: Space) -> str:
+    return f"{space.id} - {space.name} ({space.type})"
+
+
+def review_device_line(model: DesignModel, device: Device) -> str:
+    circuit_text = circuit_text_for_device(model, device)
+    resolved = f"{format_point_raw((device.x, device.y))} {CANONICAL_UNITS} = {format_point_arch((device.x, device.y))}"
+    parts = [
+        f"`{device.id}`",
+        f"label `{device.label}`",
+        f"type `{device.type}`",
+        f"circuit {circuit_text}",
+        f"resolved XY {resolved}",
+    ]
+    if device.note:
+        parts.append(f"note: {normalize_report_text(device.note)}")
+    if device.load_note:
+        parts.append(f"load note: {normalize_report_text(device.load_note)}")
+    if device.load_va is not None:
+        parts.append(f"load {format_number(device.load_va)} VA")
+    elif device.load_watts is not None:
+        parts.append(f"load {format_number(device.load_watts)} W")
+    return "; ".join(parts)
+
+
+def review_circuit_line(model: DesignModel, circuit: Circuit) -> str:
+    load_va, load_source = circuit_load_va(model, circuit)
+    device_list = ", ".join(f"`{device_id}`" for device_id in circuit.devices) or "`none`"
+    parts = [
+        f"`{circuit.id}` {circuit.label}",
+        f"panel `{circuit.panel_id}`",
+        f"breaker {circuit.breaker if circuit.breaker is not None else 'unknown'}",
+        f"description {circuit.description or 'none'}",
+        f"devices {device_list}",
+        f"load {format_load(load_va)} ({load_source})",
+    ]
+    return "; ".join(parts)
+
+
+def zone_program_question_lines(space: Space) -> list[str]:
+    questions = [
+        "What equipment actually belongs in this zone?",
+        "Any 240 V loads?",
+        "Any dedicated circuits required by design intent?",
+        "Preferred switch locations?",
+        "Preferred receptacle locations?",
+        "Should any placeholder be deleted?",
+    ]
+    if space.type == "kitchen":
+        questions.insert(1, "Which appliances are real versus placeholder?")
+    elif space.type == "bathroom_laundry":
+        questions.insert(1, "Washer/dryer, combo unit, or no laundry equipment?")
+    elif space.type == "shop":
+        questions.insert(1, "What tools, benches, or work areas need power?")
+    elif space.type == "bedroom":
+        questions.insert(1, "Any media, desk, or bedside outlet priorities?")
+    elif space.type == "adu_living":
+        questions.insert(1, "Any media, TV, or furniture-wall outlet priorities?")
+    return questions
+
+
+def write_review_worksheet(model: DesignModel, checks: dict[str, Any], path: pathlib.Path) -> None:
+    zone_matches = zone_membership_map(model)
+    space_devices = space_device_map(model, zone_matches)
+    space_circuits = space_circuit_map(model, space_devices)
+    equipment_placeholders = [device for device in model.devices if device.type == "equipment"]
+    unresolved_device_loads = [device for device in equipment_placeholders if device.load_va is None and device.load_watts is None]
+    unresolved_circuit_ids = [circuit.id for circuit in model.circuits if circuit_load_va(model, circuit)[0] is None]
+    lines = [
+        f"# {model.project.name} Electrical Review Worksheet",
+        "",
+        "Use this worksheet to record the first-pass electrical decisions zone by zone. This is a review aid, not a final design record.",
+        "",
+        "## Top Summary",
+        "",
+        f"- Total devices: {len(model.devices)}",
+        f"- Total circuits: {len(model.circuits)}",
+        f"- Total equipment placeholders: {len(equipment_placeholders)}",
+        f"- Unresolved load count: {len(unresolved_device_loads) + len(unresolved_circuit_ids)} ({len(unresolved_device_loads)} equipment placeholders + {len(unresolved_circuit_ids)} circuits)",
+        f"- Draft/TODO count: {draft_todo_zone_count(model)} zones with unresolved program text",
+        "",
+    ]
+
+    for space in model.spaces:
+        devices = [model.device_by_id[device_id] for device_id in space_devices.get(space.id, []) if device_id in model.device_by_id]
+        circuits = [model.circuit_by_id[circuit_id] for circuit_id in space_circuits.get(space.id, []) if circuit_id in model.circuit_by_id]
+        zone_program = extract_program_items(space)
+        equipment = [device for device in devices if device.type == "equipment"]
+        load_unknowns: list[str] = []
+        for device in equipment:
+            if device.load_va is None and device.load_watts is None:
+                load_unknowns.append(f"- `{device.id}` `{device.label}` load unknown")
+        for circuit in circuits:
+            load_va, load_source = circuit_load_va(model, circuit)
+            if load_va is None:
+                load_unknowns.append(f"- `{circuit.id}` load unknown ({load_source})")
+
+        lines.extend(
+            [
+                f"## {review_zone_title(space)}",
+                "",
+                f"- Current devices: {', '.join(f'`{device.id}`' for device in devices) or '`none`'}",
+                f"- Current circuits serving this zone: {', '.join(f'`{circuit.id}`' for circuit in circuits) or '`none`'}",
+                "- Draft program notes:",
+            ]
+        )
+        if zone_program:
+            for key in ("receptacles", "lighting", "switching", "equipment_loads", "todo"):
+                if key in zone_program:
+                    lines.append(f"  - {key}:")
+                    for value in zone_program[key]:
+                        lines.append(f"    - {value}")
+            for key, values in zone_program.items():
+                if key not in {"receptacles", "lighting", "switching", "equipment_loads", "todo"}:
+                    lines.append(f"  - {key}:")
+                    for value in values:
+                        lines.append(f"    - {value}")
+        else:
+            lines.append("  - `none`")
+        lines.append("- Known unknowns / TODOs:")
+        if space.note:
+            lines.append(f"  - Zone note: {normalize_report_text(space.note)}")
+        todo_values = zone_program.get("todo", [])
+        if todo_values:
+            for value in todo_values:
+                lines.append(f"  - {value}")
+        else:
+            lines.append("  - `none`")
+        lines.append("- Equipment placeholders:")
+        if equipment:
+            for device in equipment:
+                load_text = "unknown" if device.load_va is None and device.load_watts is None else "known"
+                lines.append(f"  - `{device.id}` `{device.label}` ({device.type}); load {load_text}")
+        else:
+            lines.append("  - `none`")
+        lines.append("- Load unknowns:")
+        if load_unknowns:
+            lines.extend([f"  {item}" for item in load_unknowns])
+        else:
+            lines.append("  - `none`")
+        lines.append("- Questions for human review:")
+        for question in zone_program_question_lines(space):
+            lines.append(f"  - {question}")
+        lines.append("- Suggested next data to provide (questions, not decisions):")
+        suggested = zone_program_question_lines(space)
+        for question in suggested[:3]:
+            lines.append(f"  - {question}")
+        lines.append("")
+
+    path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+
+
 def write_panel_schedule(model: DesignModel, path: pathlib.Path) -> None:
     path.write_text("\n".join(panel_schedule_lines(model)) + "\n", encoding="utf-8")
 
@@ -1728,6 +1910,7 @@ def build(spec_path: pathlib.Path) -> list[pathlib.Path]:
 
     report_path = OUT_DIR / "electrical_report.md"
     panel_schedule_path = OUT_DIR / "panel_schedule.md"
+    worksheet_path = OUT_DIR / "electrical_review_worksheet.md"
     checks_path = OUT_DIR / "checks.json"
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -1738,9 +1921,10 @@ def build(spec_path: pathlib.Path) -> list[pathlib.Path]:
             render_dxf(model, sheet, dxf_path)
             output_paths.append(dxf_path)
 
-    output_paths.extend([report_path, panel_schedule_path, checks_path])
+    output_paths.extend([report_path, panel_schedule_path, worksheet_path, checks_path])
     write_report(model, checks, report_path, output_paths)
     write_panel_schedule(model, panel_schedule_path)
+    write_review_worksheet(model, checks, worksheet_path)
     checks_path.write_text(json.dumps(checks, indent=2) + "\n", encoding="utf-8")
 
     return output_paths
