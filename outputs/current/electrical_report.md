@@ -1,7 +1,6 @@
-# Syoshen Shop E101 Electrical Report
+# Syoshen Shop Electrical Report
 
 - Project ID: `syoshen_shop`
-- Sheet: `E101` Power Plan
 - Building: `bldg_shop` Existing Shop Footprint
 - Canonical drawing unit: `inches`
 - Checks: `pass` with 1 warning(s)
@@ -9,6 +8,12 @@
 ## Panels
 
 - `pnl_main` Main Panel at (72, 384)
+
+## Generated Sheets
+
+- `E101` Power Plan: device types `receptacle`; circuits `ckt_receptacles_01`; output `E101_power_plan.dxf`
+- `E102` Lighting and Switching Plan: device types `light`, `switch`; circuits `ckt_lighting_01`; output `E102_lighting_plan.dxf`
+- `E201` Panel Schedule: panel schedule from full model; output `panel_schedule.md`
 
 ## Devices
 
@@ -46,6 +51,7 @@
 - Warnings count: 1
 - Output files:
   - `outputs/current/E101_power_plan.dxf`
+  - `outputs/current/E102_lighting_plan.dxf`
   - `outputs/current/electrical_report.md`
   - `outputs/current/panel_schedule.md`
   - `outputs/current/checks.json`

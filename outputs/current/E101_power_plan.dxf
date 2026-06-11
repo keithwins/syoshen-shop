@@ -493,7 +493,7 @@ $SKPOLY
   9
 $TDCREATE
  40
-2461203.551851852
+2461203.5586458333
   9
 $TDUCREATE
  40
@@ -501,7 +501,7 @@ $TDUCREATE
   9
 $TDUPDATE
  40
-2461203.551851852
+2461203.5586458333
   9
 $TDUUPDATE
  40
@@ -553,7 +553,7 @@ $SPLINESEGS
   9
 $HANDSEED
   5
-BD
+AE
   9
 $SURFTAB1
  70
@@ -933,11 +933,11 @@ $PSTYLEMODE
   9
 $FINGERPRINTGUID
   2
-{F3D5540B-5190-4EFE-BD63-8FECDE92835C}
+{375BDCEB-81CB-4681-8241-66C80D8CFCEE}
   9
 $VERSIONGUID
   2
-{836259A8-8899-450F-A4FB-2772FBD55FD3}
+{940F9891-23F0-4072-B19D-312B57D16849}
   9
 $EXTNAMES
 290
@@ -3313,7 +3313,7 @@ AcAecLayerStandard
   0
 APPID
   5
-BA
+AB
 330
 3
 100
@@ -3327,7 +3327,7 @@ HATCHBACKGROUNDCOLOR
   0
 APPID
   5
-BB
+AC
 330
 3
 100
@@ -5975,301 +5975,9 @@ ckt_receptacles_01
 100
 AcDbText
   0
-CIRCLE
-  5
-A6
-330
-17
-100
-AcDbEntity
-  8
-E-DEVICE
-100
-AcDbCircle
- 10
-348.0
- 20
-264.0
- 30
-0.0
- 40
-11.0
-  0
-LINE
-  5
-A7
-330
-17
-100
-AcDbEntity
-  8
-E-DEVICE
-100
-AcDbLine
- 10
-340.0
- 20
-256.0
- 30
-0.0
- 11
-356.0
- 21
-272.0
- 31
-0.0
-  0
-LINE
-  5
-A8
-330
-17
-100
-AcDbEntity
-  8
-E-DEVICE
-100
-AcDbLine
- 10
-340.0
- 20
-272.0
- 30
-0.0
- 11
-356.0
- 21
-256.0
- 31
-0.0
-  0
-TEXT
-  5
-A9
-330
-17
-100
-AcDbEntity
-  8
-E-ANNO
-100
-AcDbText
- 10
-364.0
- 20
-274.0
- 30
-0.0
- 40
-4.0
-  1
-LT-1
- 11
-364.0
- 21
-274.0
- 31
-0.0
-100
-AcDbText
-  0
-TEXT
-  5
-AA
-330
-17
-100
-AcDbEntity
-  8
-E-ANNO
-100
-AcDbText
- 10
-364.0
- 20
-269.0
- 30
-0.0
- 40
-4.0
-  1
-ckt_lighting_01
- 11
-364.0
- 21
-269.0
- 31
-0.0
-100
-AcDbText
-  0
-CIRCLE
-  5
-AB
-330
-17
-100
-AcDbEntity
-  8
-E-DEVICE
-100
-AcDbCircle
- 10
-96.0
- 20
-156.0
- 30
-0.0
- 40
-7.0
-  0
-TEXT
-  5
-AC
-330
-17
-100
-AcDbEntity
-  8
-E-DEVICE
-100
-AcDbText
- 10
-93.0
- 20
-152.0
- 30
-0.0
- 40
-8.0
-  1
-S
- 11
-93.0
- 21
-152.0
- 31
-0.0
-100
-AcDbText
-  0
-TEXT
-  5
-AD
-330
-17
-100
-AcDbEntity
-  8
-E-ANNO
-100
-AcDbText
- 10
-112.0
- 20
-166.0
- 30
-0.0
- 40
-4.0
-  1
-SW-1
- 11
-112.0
- 21
-166.0
- 31
-0.0
-100
-AcDbText
-  0
-TEXT
-  5
-AE
-330
-17
-100
-AcDbEntity
-  8
-E-ANNO
-100
-AcDbText
- 10
-112.0
- 20
-161.0
- 30
-0.0
- 40
-4.0
-  1
-ckt_lighting_01
- 11
-112.0
- 21
-161.0
- 31
-0.0
-100
-AcDbText
-  0
-LINE
-  5
-AF
-330
-17
-100
-AcDbEntity
-  8
-E-CONTROL
-100
-AcDbLine
- 10
-96.0
- 20
-156.0
- 30
-0.0
- 11
-348.0
- 21
-264.0
- 31
-0.0
-  0
-TEXT
-  5
-B0
-330
-17
-100
-AcDbEntity
-  8
-E-ANNO
-100
-AcDbText
- 10
-228.0
- 20
-216.0
- 30
-0.0
- 40
-4.0
-  1
-SW-1->LT-1
- 11
-228.0
- 21
-216.0
- 31
-0.0
-100
-AcDbText
-  0
 LWPOLYLINE
   5
-B1
+A6
 330
 17
 100
@@ -6505,7 +6213,7 @@ AcDbPolyline
   0
 LINE
   5
-B2
+A7
 330
 17
 100
@@ -6529,7 +6237,7 @@ AcDbLine
   0
 LINE
   5
-B3
+A8
 330
 17
 100
@@ -6553,7 +6261,7 @@ AcDbLine
   0
 LINE
   5
-B4
+A9
 330
 17
 100
@@ -6577,7 +6285,7 @@ AcDbLine
   0
 TEXT
   5
-B5
+AA
 330
 17
 100
@@ -6600,108 +6308,6 @@ HR ckt_receptacles_01 -> pnl_main
 104.0
  21
 248.0
- 31
-0.0
-100
-AcDbText
-  0
-LINE
-  5
-B6
-330
-17
-100
-AcDbEntity
-  8
-E-CIRCUIT
-100
-AcDbLine
- 10
-96.0
- 20
-156.0
- 30
-0.0
- 11
-72.0
- 21
-384.0
- 31
-0.0
-  0
-LINE
-  5
-B7
-330
-17
-100
-AcDbEntity
-  8
-E-CIRCUIT
-100
-AcDbLine
- 10
-72.0
- 20
-384.0
- 30
-0.0
- 11
-69.25725864562727
- 21
-375.66709115236375
- 31
-0.0
-  0
-LINE
-  5
-B8
-330
-17
-100
-AcDbEntity
-  8
-E-CIRCUIT
-100
-AcDbLine
- 10
-72.0
- 20
-384.0
- 30
-0.0
- 11
-76.4176979066614
- 21
-376.4208216008937
- 31
-0.0
-  0
-TEXT
-  5
-B9
-330
-17
-100
-AcDbEntity
-  8
-E-ANNO
-100
-AcDbText
- 10
-92.0
- 20
-278.0
- 30
-0.0
- 40
-5.0
-  1
-HR ckt_lighting_01 -> pnl_main
- 11
-92.0
- 21
-278.0
  31
 0.0
 100
@@ -7797,7 +7403,7 @@ CREATED_BY_EZDXF
   3
 WRITTEN_BY_EZDXF
 350
-BC
+AD
   0
 DICTIONARYVAR
   5
@@ -7809,7 +7415,7 @@ DictionaryVariables
 280
 0
   1
-1.4.4 @ 2026-06-11T17:14:40.725093+00:00
+1.4.4 @ 2026-06-11T17:24:27.735766+00:00
   0
 VISUALSTYLE
   5
@@ -14363,7 +13969,7 @@ strokes_ogs.tif
   0
 DICTIONARYVAR
   5
-BC
+AD
 330
 2D
 100
@@ -14371,7 +13977,7 @@ DictionaryVariables
 280
 0
   1
-1.4.4 @ 2026-06-11T17:14:40.733387+00:00
+1.4.4 @ 2026-06-11T17:24:27.742352+00:00
   0
 ENDSEC
   0

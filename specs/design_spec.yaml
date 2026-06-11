@@ -40,6 +40,46 @@ panels:
     x: 72
     y: 384
 
+sheets:
+  - id: E101
+    title: Power Plan
+    kind: plan
+    output: E101_power_plan.dxf
+    device_types:
+      - receptacle
+    circuit_ids:
+      - ckt_receptacles_01
+    layers:
+      - A-WALL
+      - E-PANEL
+      - E-DEVICE
+      - E-CIRCUIT
+      - E-ANNO
+    show_panels: true
+    show_controls: false
+  - id: E102
+    title: Lighting and Switching Plan
+    kind: plan
+    output: E102_lighting_plan.dxf
+    device_types:
+      - light
+      - switch
+    circuit_ids:
+      - ckt_lighting_01
+    layers:
+      - A-WALL
+      - E-PANEL
+      - E-DEVICE
+      - E-CIRCUIT
+      - E-CONTROL
+      - E-ANNO
+    show_panels: true
+    show_controls: true
+  - id: E201
+    title: Panel Schedule
+    kind: panel_schedule
+    output: panel_schedule.md
+
 devices:
   - id: rec_west_01
     type: receptacle

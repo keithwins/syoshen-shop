@@ -70,6 +70,20 @@ class Panel:
 
 
 @dataclass(frozen=True)
+class Sheet:
+    id: str
+    title: str
+    kind: str
+    output: str
+    device_types: tuple[str, ...]
+    circuit_ids: tuple[str, ...]
+    layers: tuple[str, ...]
+    show_panels: bool
+    show_controls: bool
+    allow_duplicate_devices: bool
+
+
+@dataclass(frozen=True)
 class Device:
     id: str
     type: str
@@ -116,6 +130,7 @@ class DesignModel:
     project: Project
     footprint: Footprint
     panels: tuple[Panel, ...]
+    sheets: tuple[Sheet, ...]
     devices: tuple[Device, ...]
     circuits: tuple[Circuit, ...]
 
@@ -134,6 +149,10 @@ class DesignModel:
     @property
     def circuit_by_id(self) -> dict[str, Circuit]:
         return {circuit.id: circuit for circuit in self.circuits}
+
+    @property
+    def sheet_by_id(self) -> dict[str, Sheet]:
+        return {sheet.id: sheet for sheet in self.sheets}
 
 
 def as_float(value: Any, field: str) -> float:
@@ -260,6 +279,44 @@ def parse_bool(value: Any, default: bool = False) -> bool:
     return bool(value)
 
 
+def default_sheets() -> tuple[Sheet, ...]:
+    return (
+        Sheet(
+            id="E101",
+            title="Power Plan",
+            kind="plan",
+            output="E101_power_plan.dxf",
+            device_types=(),
+            circuit_ids=(),
+            layers=tuple(LAYERS),
+            show_panels=True,
+            show_controls=True,
+            allow_duplicate_devices=True,
+        ),
+    )
+
+
+def parse_sheets(data: dict[str, Any]) -> tuple[Sheet, ...]:
+    sheets_data = data.get("sheets", [])
+    if not sheets_data:
+        return default_sheets()
+    return tuple(
+        Sheet(
+            id=str(item["id"]),
+            title=str(item["title"]),
+            kind=str(item.get("kind", "plan")),
+            output=str(item["output"]),
+            device_types=tuple(str(device_type) for device_type in item.get("device_types", [])),
+            circuit_ids=tuple(str(circuit_id) for circuit_id in item.get("circuit_ids", [])),
+            layers=tuple(str(layer) for layer in item.get("layers", [])),
+            show_panels=parse_bool(item.get("show_panels"), default=True),
+            show_controls=parse_bool(item.get("show_controls"), default=False),
+            allow_duplicate_devices=parse_bool(item.get("allow_duplicate_devices"), default=False),
+        )
+        for item in sheets_data
+    )
+
+
 def parse_design_spec(path: pathlib.Path) -> DesignModel:
     with path.open("r", encoding="utf-8") as handle:
         data = yaml.safe_load(handle)
@@ -303,6 +360,7 @@ def parse_design_spec(path: pathlib.Path) -> DesignModel:
         )
         for item in data.get("panels", [])
     )
+    sheets = parse_sheets(data)
     circuits = tuple(
         Circuit(
             id=str(item["id"]),
@@ -360,6 +418,7 @@ def parse_design_spec(path: pathlib.Path) -> DesignModel:
         project=project,
         footprint=footprint,
         panels=panels,
+        sheets=sheets,
         devices=tuple(devices),
         circuits=circuits,
     )
@@ -396,12 +455,48 @@ def circuits_for_panel(model: DesignModel, panel_id: str) -> list[Circuit]:
     return [circuit for circuit in model.circuits if circuit.panel_id == panel_id]
 
 
+def sheet_device_ids(model: DesignModel, sheet: Sheet) -> set[str]:
+    if not sheet.device_types:
+        return {device.id for device in model.devices}
+    return {device.id for device in model.devices if device.type in sheet.device_types}
+
+
+def sheet_circuit_ids(model: DesignModel, sheet: Sheet) -> set[str]:
+    if not sheet.circuit_ids:
+        return {circuit.id for circuit in model.circuits}
+    return set(sheet.circuit_ids)
+
+
 def validate(model: DesignModel) -> dict[str, Any]:
     warnings: list[dict[str, str]] = []
     panel_ids = set(model.panel_by_id)
     device_ids = set(model.device_by_id)
     wall_ids = set(model.wall_by_id)
     circuit_ids = set(model.circuit_by_id)
+    known_device_types = {device.type for device in model.devices}
+    device_sheet_ids: dict[str, list[str]] = {device.id: [] for device in model.devices}
+
+    for sheet in model.sheets:
+        for device_type in sheet.device_types:
+            if device_type not in known_device_types and device_type != "equipment":
+                warnings.append({"id": sheet.id, "message": f"Sheet references unknown device type {device_type}"})
+        for circuit_id in sheet.circuit_ids:
+            if circuit_id not in circuit_ids:
+                warnings.append({"id": sheet.id, "message": f"Sheet references unknown circuit {circuit_id}"})
+        for layer in sheet.layers:
+            if layer not in LAYERS:
+                warnings.append({"id": sheet.id, "message": f"Sheet references unknown layer {layer}"})
+        if sheet.kind == "plan":
+            for device_id in sheet_device_ids(model, sheet):
+                device_sheet_ids.setdefault(device_id, []).append(sheet.id)
+
+    for device_id, assigned_sheets in device_sheet_ids.items():
+        if not assigned_sheets:
+            warnings.append({"id": device_id, "message": "Device is on no sheet"})
+        if len(assigned_sheets) > 1:
+            duplicate_allowed = any(model.sheet_by_id[sheet_id].allow_duplicate_devices for sheet_id in assigned_sheets)
+            if not duplicate_allowed:
+                warnings.append({"id": device_id, "message": f"Device appears on multiple sheets: {', '.join(assigned_sheets)}"})
 
     for device in model.devices:
         if device.placement:
@@ -474,6 +569,7 @@ def validate(model: DesignModel) -> dict[str, Any]:
         },
         "summary": {
             "panels": len(model.panels),
+            "sheets": len(model.sheets),
             "devices": len(model.devices),
             "circuits": len(model.circuits),
         },
@@ -591,12 +687,14 @@ def draw_homerun(msp: Any, circuit: Circuit, panel: Panel, source: Device) -> No
     add_text(msp, f"HR {circuit.id} -> {panel.id}", ((start[0] + end[0]) / 2 + 8, (start[1] + end[1]) / 2 + 8), 5, "E-ANNO")
 
 
-def draw_control_relationships(msp: Any, model: DesignModel) -> None:
+def draw_control_relationships(msp: Any, model: DesignModel, visible_device_ids: set[str]) -> None:
     devices = model.device_by_id
     for switch in model.devices:
-        if switch.type != "switch":
+        if switch.type != "switch" or switch.id not in visible_device_ids:
             continue
         for controlled_id in switch.controls:
+            if controlled_id not in visible_device_ids:
+                continue
             controlled = devices.get(controlled_id)
             if controlled is None:
                 continue
@@ -609,23 +707,32 @@ def should_draw_homerun(circuit: Circuit) -> bool:
     return circuit.homerun and circuit.connection_style in {"symbolic_loop", "homerun_only"}
 
 
-def render_circuit(msp: Any, model: DesignModel, circuit: Circuit) -> None:
+def render_circuit(msp: Any, model: DesignModel, circuit: Circuit, visible_device_ids: set[str]) -> None:
     devices = model.device_by_id
     panels = model.panel_by_id
 
     if circuit.connection_style == "symbolic_loop":
-        sequence_devices = [devices[device_id] for device_id in circuit.connection_sequence if device_id in devices]
+        sequence_devices = [
+            devices[device_id]
+            for device_id in circuit.connection_sequence
+            if device_id in devices and device_id in visible_device_ids
+        ]
         if len(sequence_devices) > 1:
             msp.add_lwpolyline(
                 loopy_points([(device.x, device.y) for device in sequence_devices]),
                 dxfattribs={"layer": "E-CIRCUIT"},
             )
 
-    if should_draw_homerun(circuit) and circuit.panel_id in panels and circuit.homerun_target in devices:
+    if (
+        should_draw_homerun(circuit)
+        and circuit.panel_id in panels
+        and circuit.homerun_target in devices
+        and circuit.homerun_target in visible_device_ids
+    ):
         draw_homerun(msp, circuit, panels[circuit.panel_id], devices[circuit.homerun_target])
 
 
-def render_dxf(model: DesignModel, path: pathlib.Path) -> None:
+def render_dxf(model: DesignModel, sheet: Sheet, path: pathlib.Path) -> None:
     doc = ezdxf.new("R2013", setup=True)
     doc.header["$INSUNITS"] = 1
     add_layers(doc)
@@ -639,24 +746,31 @@ def render_dxf(model: DesignModel, path: pathlib.Path) -> None:
         (fp.x, fp.y + fp.depth),
     ]
     msp.add_lwpolyline(corners, close=True, dxfattribs={"layer": "A-WALL"})
-    add_text(msp, f"{model.project.sheet_id} {model.project.sheet_title}", (fp.x, fp.y + fp.depth + 24), 12)
+    add_text(msp, f"{sheet.id} {sheet.title}", (fp.x, fp.y + fp.depth + 24), 12)
     add_text(msp, f"{fp.name} ({fp.id})", (fp.x + 12, fp.y + fp.depth - 24), 7)
 
-    for panel in model.panels:
-        msp.add_lwpolyline(
-            [(panel.x - 10, panel.y - 14), (panel.x + 10, panel.y - 14), (panel.x + 10, panel.y + 14), (panel.x - 10, panel.y + 14)],
-            close=True,
-            dxfattribs={"layer": "E-PANEL"},
-        )
-        add_text(msp, f"{panel.name} {panel.id}", (panel.x + 16, panel.y - 4), 6, "E-PANEL")
+    if sheet.show_panels:
+        for panel in model.panels:
+            msp.add_lwpolyline(
+                [(panel.x - 10, panel.y - 14), (panel.x + 10, panel.y - 14), (panel.x + 10, panel.y + 14), (panel.x - 10, panel.y + 14)],
+                close=True,
+                dxfattribs={"layer": "E-PANEL"},
+            )
+            add_text(msp, f"{panel.name} {panel.id}", (panel.x + 16, panel.y - 4), 6, "E-PANEL")
+
+    visible_device_ids = sheet_device_ids(model, sheet)
+    visible_circuit_ids = sheet_circuit_ids(model, sheet)
 
     for device in model.devices:
-        draw_device(msp, device, circuit_ids_for_device(model, device))
+        if device.id in visible_device_ids:
+            draw_device(msp, device, circuit_ids_for_device(model, device))
 
-    draw_control_relationships(msp, model)
+    if sheet.show_controls:
+        draw_control_relationships(msp, model, visible_device_ids)
 
     for circuit in model.circuits:
-        render_circuit(msp, model, circuit)
+        if circuit.id in visible_circuit_ids:
+            render_circuit(msp, model, circuit, visible_device_ids)
 
     path.parent.mkdir(parents=True, exist_ok=True)
     doc.saveas(path)
@@ -773,12 +887,26 @@ def panel_schedule_lines(model: DesignModel) -> list[str]:
     return lines
 
 
+def sheet_output_path(sheet: Sheet) -> pathlib.Path:
+    return OUT_DIR / sheet.output
+
+
+def sheet_summary_line(model: DesignModel, sheet: Sheet) -> str:
+    if sheet.kind == "panel_schedule":
+        return f"`{sheet.id}` {sheet.title}: panel schedule from full model; output `{sheet.output}`"
+    device_types = ", ".join(f"`{device_type}`" for device_type in sheet.device_types) if sheet.device_types else "`all`"
+    circuit_ids = ", ".join(f"`{circuit_id}`" for circuit_id in sheet.circuit_ids) if sheet.circuit_ids else "`all`"
+    return (
+        f"`{sheet.id}` {sheet.title}: device types {device_types}; "
+        f"circuits {circuit_ids}; output `{sheet.output}`"
+    )
+
+
 def write_report(model: DesignModel, checks: dict[str, Any], path: pathlib.Path, output_paths: list[pathlib.Path]) -> None:
     lines = [
-        f"# {model.project.name} {model.project.sheet_id} Electrical Report",
+        f"# {model.project.name} Electrical Report",
         "",
         f"- Project ID: `{model.project.id}`",
-        f"- Sheet: `{model.project.sheet_id}` {model.project.sheet_title}",
         f"- Building: `{model.footprint.id}` {model.footprint.name}",
         f"- Canonical drawing unit: `{CANONICAL_UNITS}`",
         f"- Checks: `{checks['status']}` with {checks['warning_count']} warning(s)",
@@ -788,6 +916,10 @@ def write_report(model: DesignModel, checks: dict[str, Any], path: pathlib.Path,
     ]
     for panel in model.panels:
         lines.append(f"- `{panel.id}` {panel.name} at ({panel.x:g}, {panel.y:g})")
+
+    lines.extend(["", "## Generated Sheets", ""])
+    for sheet in model.sheets:
+        lines.append(f"- {sheet_summary_line(model, sheet)}")
 
     lines.extend(["", "## Devices", ""])
     device_types = sorted({device.type for device in model.devices})
@@ -828,14 +960,19 @@ def build(spec_path: pathlib.Path) -> list[pathlib.Path]:
     model = parse_design_spec(spec_path)
     checks = validate(model)
 
-    dxf_path = OUT_DIR / "E101_power_plan.dxf"
     report_path = OUT_DIR / "electrical_report.md"
     panel_schedule_path = OUT_DIR / "panel_schedule.md"
     checks_path = OUT_DIR / "checks.json"
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    render_dxf(model, dxf_path)
-    output_paths = [dxf_path, report_path, panel_schedule_path, checks_path]
+    output_paths: list[pathlib.Path] = []
+    for sheet in model.sheets:
+        if sheet.kind == "plan":
+            dxf_path = sheet_output_path(sheet)
+            render_dxf(model, sheet, dxf_path)
+            output_paths.append(dxf_path)
+
+    output_paths.extend([report_path, panel_schedule_path, checks_path])
     write_report(model, checks, report_path, output_paths)
     write_panel_schedule(model, panel_schedule_path)
     checks_path.write_text(json.dumps(checks, indent=2) + "\n", encoding="utf-8")
