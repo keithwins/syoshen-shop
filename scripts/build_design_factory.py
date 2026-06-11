@@ -16,6 +16,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 DEFAULT_SPEC = ROOT / "specs" / "design_spec.yaml"
 OUT_DIR = ROOT / "outputs" / "current"
 CANONICAL_UNITS = "inches"
+UNCIRCUITIZED_DEVICE_TYPES = {"note", "annotation"}
 
 
 LAYERS = {
@@ -69,10 +70,17 @@ class Device:
     id: str
     type: str
     label: str
+    circuit_id: str | None
     x: float
     y: float
     original_location: tuple[float, float] | None
     placement: dict[str, Any] | None
+    placement_source: str
+    note: str | None
+    height: float | None
+    load_va: float | None
+    load_watts: float | None
+    circuit_ids: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -202,6 +210,18 @@ def resolve_device_xy(item: dict[str, Any], walls_by_id: dict[str, Wall]) -> tup
     return point, point
 
 
+def parse_optional_length(item: dict[str, Any], key: str, field: str) -> float | None:
+    if key not in item or item[key] is None:
+        return None
+    return parse_length_inches(item[key], field)
+
+
+def parse_optional_float(item: dict[str, Any], key: str, field: str) -> float | None:
+    if key not in item or item[key] is None:
+        return None
+    return as_float(item[key], field)
+
+
 def parse_design_spec(path: pathlib.Path) -> DesignModel:
     with path.open("r", encoding="utf-8") as handle:
         data = yaml.safe_load(handle)
@@ -245,20 +265,6 @@ def parse_design_spec(path: pathlib.Path) -> DesignModel:
         )
         for item in data.get("panels", [])
     )
-    devices = []
-    for item in data.get("devices", []):
-        resolved_xy, original_location = resolve_device_xy(item, walls_by_id)
-        devices.append(
-            Device(
-                id=str(item["id"]),
-                type=str(item["type"]),
-                label=str(item["label"]),
-                x=resolved_xy[0],
-                y=resolved_xy[1],
-                original_location=original_location,
-                placement=item.get("placement"),
-            )
-        )
     circuits = tuple(
         Circuit(
             id=str(item["id"]),
@@ -270,6 +276,33 @@ def parse_design_spec(path: pathlib.Path) -> DesignModel:
         )
         for item in data.get("circuits", [])
     )
+    device_circuit_ids: dict[str, list[str]] = {}
+    for circuit in circuits:
+        for device_id in circuit.devices:
+            device_circuit_ids.setdefault(device_id, []).append(circuit.id)
+
+    devices = []
+    for item in data.get("devices", []):
+        device_id = str(item["id"])
+        resolved_xy, original_location = resolve_device_xy(item, walls_by_id)
+        devices.append(
+            Device(
+                id=device_id,
+                type=str(item["type"]),
+                label=str(item["label"]),
+                circuit_id=str(item["circuit_id"]) if item.get("circuit_id") else None,
+                x=resolved_xy[0],
+                y=resolved_xy[1],
+                original_location=original_location,
+                placement=item.get("placement"),
+                placement_source="wall" if item.get("placement") else "location" if item.get("location") else "x/y",
+                note=str(item["note"]) if item.get("note") else None,
+                height=parse_optional_length(item, "height", f"devices.{device_id}.height"),
+                load_va=parse_optional_float(item, "load_va", f"devices.{device_id}.load_va"),
+                load_watts=parse_optional_float(item, "load_watts", f"devices.{device_id}.load_watts"),
+                circuit_ids=tuple(device_circuit_ids.get(device_id, [])),
+            )
+        )
 
     return DesignModel(
         project=project,
@@ -287,15 +320,20 @@ def validate(model: DesignModel) -> dict[str, Any]:
     wall_ids = set(model.wall_by_id)
 
     for device in model.devices:
-        if not device.placement:
-            continue
-        wall_id = device.placement.get("wall")
-        if wall_id not in wall_ids:
-            warnings.append({"id": device.id, "message": f"Unknown wall {wall_id}"})
-        if "offset" not in device.placement:
-            warnings.append({"id": device.id, "message": "Wall-relative placement is missing offset"})
+        if device.placement:
+            wall_id = device.placement.get("wall")
+            if wall_id not in wall_ids:
+                warnings.append({"id": device.id, "message": f"Unknown wall {wall_id}"})
+            if "offset" not in device.placement:
+                warnings.append({"id": device.id, "message": "Wall-relative placement is missing offset"})
+        if not device.circuit_ids and device.type not in UNCIRCUITIZED_DEVICE_TYPES:
+            warnings.append({"id": device.id, "message": "Device is not assigned to a circuit"})
+        if device.circuit_id and device.circuit_id not in device.circuit_ids:
+            warnings.append({"id": device.id, "message": f"Device circuit_id {device.circuit_id} is not present in circuit membership"})
 
     for circuit in model.circuits:
+        if not circuit.devices:
+            warnings.append({"id": circuit.id, "message": "Circuit has no devices"})
         if circuit.panel_id not in panel_ids:
             warnings.append({"id": circuit.id, "message": f"Unknown panel {circuit.panel_id}"})
         if circuit.homerun_from not in device_ids:
@@ -351,7 +389,12 @@ def draw_light(msp: Any, device: Device) -> None:
     msp.add_line((device.x - 8, device.y + 8), (device.x + 8, device.y - 8), dxfattribs={"layer": "E-DEVICE"})
 
 
-def draw_device(msp: Any, device: Device) -> None:
+def circuit_tags_for_device(model: DesignModel, device: Device) -> list[str]:
+    circuit_by_id = {circuit.id: circuit for circuit in model.circuits}
+    return [circuit_by_id[circuit_id].label for circuit_id in device.circuit_ids if circuit_id in circuit_by_id]
+
+
+def draw_device(msp: Any, device: Device, circuit_tags: list[str]) -> None:
     if device.type == "receptacle":
         draw_receptacle(msp, device)
     elif device.type == "switch":
@@ -360,7 +403,8 @@ def draw_device(msp: Any, device: Device) -> None:
         draw_light(msp, device)
     else:
         msp.add_circle((device.x, device.y), 5, dxfattribs={"layer": "E-DEVICE"})
-    add_text(msp, f"{device.label} {device.id}", (device.x + 12, device.y + 8), 5.5)
+    tag_text = "/".join(circuit_tags) if circuit_tags else "--"
+    add_text(msp, f"{device.label} {tag_text}", (device.x + 12, device.y + 8), 5.0)
 
 
 def loopy_points(points: list[tuple[float, float]]) -> list[tuple[float, float]]:
@@ -421,7 +465,7 @@ def render_dxf(model: DesignModel, path: pathlib.Path) -> None:
         add_text(msp, f"{panel.name} {panel.id}", (panel.x + 16, panel.y - 4), 6, "E-PANEL")
 
     for device in model.devices:
-        draw_device(msp, device)
+        draw_device(msp, device, circuit_tags_for_device(model, device))
 
     devices = model.device_by_id
     panels = model.panel_by_id
@@ -437,6 +481,50 @@ def render_dxf(model: DesignModel, path: pathlib.Path) -> None:
 
     path.parent.mkdir(parents=True, exist_ok=True)
     doc.saveas(path)
+
+
+def circuit_text_for_device(model: DesignModel, device: Device) -> str:
+    circuit_by_id = {circuit.id: circuit for circuit in model.circuits}
+    parts = []
+    for circuit_id in device.circuit_ids:
+        circuit = circuit_by_id.get(circuit_id)
+        parts.append(f"`{circuit_id}` ({circuit.label})" if circuit else f"`{circuit_id}`")
+    return ", ".join(parts) if parts else "`none`"
+
+
+def placement_text_for_device(device: Device) -> str:
+    if device.placement:
+        along = parse_length_inches(device.placement["offset"], f"devices.{device.id}.placement.offset")
+        standoff = parse_length_inches(device.placement.get("standoff", 12), f"devices.{device.id}.placement.standoff")
+        return (
+            f"wall `{device.placement.get('wall')}`, along {format_feet_inches(along)} from start, "
+            f"{format_feet_inches(standoff)} {device.placement.get('side')}"
+        )
+    if device.placement_source == "location":
+        return "absolute `location`"
+    return "absolute `x`/`y`"
+
+
+def format_device_report_line(model: DesignModel, device: Device) -> str:
+    raw_xy = format_point_raw((device.x, device.y))
+    arch_xy = format_point_arch((device.x, device.y))
+    parts = [
+        f"`{device.id}`",
+        f"label `{device.label}`",
+        f"type `{device.type}`",
+        f"circuit {circuit_text_for_device(model, device)}",
+        f"placement {placement_text_for_device(device)}",
+        f"resolved XY {raw_xy} {CANONICAL_UNITS} = {arch_xy}",
+    ]
+    if device.height is not None:
+        parts.append(f"height {format_feet_inches(device.height)}")
+    if device.load_va is not None:
+        parts.append(f"load {format_number(device.load_va)} VA")
+    if device.load_watts is not None:
+        parts.append(f"load {format_number(device.load_watts)} W")
+    if device.note:
+        parts.append(f"note: {device.note}")
+    return "; ".join(parts)
 
 
 def write_report(model: DesignModel, checks: dict[str, Any], path: pathlib.Path, output_paths: list[pathlib.Path]) -> None:
@@ -456,19 +544,11 @@ def write_report(model: DesignModel, checks: dict[str, Any], path: pathlib.Path,
         lines.append(f"- `{panel.id}` {panel.name} at ({panel.x:g}, {panel.y:g})")
 
     lines.extend(["", "## Devices", ""])
-    for device in model.devices:
-        raw_xy = format_point_raw((device.x, device.y))
-        arch_xy = format_point_arch((device.x, device.y))
-        if device.placement:
-            along = parse_length_inches(device.placement["offset"], f"devices.{device.id}.placement.offset")
-            standoff = parse_length_inches(device.placement.get("standoff", 12), f"devices.{device.id}.placement.standoff")
-            lines.append(
-                f"- `{device.id}` {device.type} {device.label}: wall `{device.placement.get('wall')}`, "
-                f"along {format_feet_inches(along)} from start, {format_feet_inches(standoff)} {device.placement.get('side')}; "
-                f"resolved XY {raw_xy} {CANONICAL_UNITS} = {arch_xy}"
-            )
-        else:
-            lines.append(f"- `{device.id}` {device.type} {device.label}: resolved XY {raw_xy} {CANONICAL_UNITS} = {arch_xy}")
+    device_types = sorted({device.type for device in model.devices})
+    for device_type in device_types:
+        lines.extend(["", f"### {device_type.title()}", ""])
+        for device in [item for item in model.devices if item.type == device_type]:
+            lines.append(f"- {format_device_report_line(model, device)}")
 
     lines.extend(["", "## Circuits", ""])
     for circuit in model.circuits:

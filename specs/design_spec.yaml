@@ -44,11 +44,16 @@ devices:
   - id: rec_west_01
     type: receptacle
     label: R1
+    circuit_id: ckt_receptacles_01
+    height: 18
+    note: West wall general-use receptacle.
     x: 120
     y: 96
   - id: rec_south_01
     type: receptacle
     label: R2
+    circuit_id: ckt_receptacles_01
+    height: 18
     placement:
       wall: W-SOUTH
       offset: 324
@@ -57,15 +62,22 @@ devices:
   - id: rec_east_01
     type: receptacle
     label: R3
+    circuit_id: ckt_receptacles_01
+    height: 18
     location: [552, 120]
   - id: lt_center_01
     type: light
     label: L1
+    circuit_id: ckt_lighting_01
+    load_watts: 40
     x: 348
     y: 264
   - id: sw_entry_01
     type: switch
     label: S1
+    circuit_id: ckt_lighting_01
+    height: 48
+    note: Controls center light.
     x: 96
     y: 156
 
