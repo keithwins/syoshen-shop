@@ -17,6 +17,7 @@ import sys, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from dataclasses import dataclass, field
 from typing import List
+import math
 import dxfkit as K
 import conventions as C
 
@@ -166,133 +167,179 @@ class Building:
     #  PROPOSED PLAN  (sheet A201) — schematic program layout
     # =====================================================================
     def draw_proposed_plan(self, msp):
-        """A201: proposed 1st floor — ADU (south 20') + maker space (north ~38').
+        """A201: proposed 1st floor from 2026-06-10 ADU sketch.
 
-        Coordinate system (per CLAUDE.md):
-          X = 58' run, left=south (X=0), right=north (X=696")
-          Y = 38' run, bottom=east (Y=0), top=west (Y=456")
-
-        ADU occupies the SOUTH side: X=0 to fire wall at X=257" (20' interior).
-        Fire wall runs full depth Y=0→456" (east to west).
-
-        ADU entrance:  west wall (Y=456, top of drawing), near south/left corner.
-        Second door:   south wall (X=0, left of drawing), near east/bottom corner.
-        Maker space:   west wall (Y=456, top), centered in north zone.
-
-        Private zone (bedroom+bath) is at the EAST end (low Y, far from entrance).
-        Common/kitchen/living is at the WEST end (high Y, near entrance).
-
-          Y=0  east ──── bath (8'3"×9') ─── bedroom (12'×16') ────── east
-                          |    storage   |                             |
-          Y=211 (priv wall, 16' from east inner) ─────────────────────|
-                                                                       |
-          Y=437 west ──────── common / kitchen / living ──────── west
+        The rough sketch puts the ADU in the right/east 20' bay, separated from
+        the larger maker space by a full-depth fire wall assembly. The current
+        page orientation is: bottom=west, top=east, left=south, right=north.
         """
         sw = 3.5  # 2×4 stud wall thickness
+
+        def wall_segment(p0, p1, layer="A-WALL"):
+            """Draw a 2x4 wall as a 3.5-inch-thick band around a centerline."""
+            x0, y0 = p0
+            x1, y1 = p1
+            dx, dy = x1 - x0, y1 - y0
+            length = math.hypot(dx, dy)
+            if length == 0:
+                return
+            ox = -dy / length * sw / 2
+            oy = dx / length * sw / 2
+            K.polyline(msp, [
+                (x0 + ox, y0 + oy),
+                (x1 + ox, y1 + oy),
+                (x1 - ox, y1 - oy),
+                (x0 - ox, y0 - oy),
+            ], layer, close=True)
 
         # building shell
         self._draw_concrete(msp)
         self._draw_framed_wall(msp)
-        self._draw_columns(msp)
 
         # inner room envelope (framed wall inner faces)
         ix0, iy0 = 17.0, 19.0
         ix1, iy1 = self.width - 17.0, self.depth - 19.0   # 679", 437"
 
-        # ── ADU / MAKER SPACE fire wall ──────────────────────────────────
-        # 20' clear interior from south framing inner face to fire wall
-        adu_x = ix0 + 20 * 12   # 17 + 240 = 257"
-        K.rect(msp, (adu_x, iy0), (adu_x + sw, iy1), "A-WALL-FIRE")
+        # -- ADU / MAKER SPACE fire wall assembly -------------------------
+        # Maker side TBD for 2-hour assembly; ADU side gets a 1" chase and
+        # a separate 2x4 service wall for plumbing/electrical.
+        adu_x0 = ix1 - 20 * FT
+        fire_x0 = adu_x0 - sw
+        chase = 1.0
+        service_x0 = adu_x0 + chase
+        service_x1 = service_x0 + sw
+        K.rect(msp, (fire_x0, iy0), (adu_x0, iy1), "A-WALL-FIRE")
+        K.rect(msp, (service_x0, iy0), (service_x1, iy1), "A-WALL")
         K.text(msp, "2x4 FIRE WALL",
-               (adu_x + sw + 6, (iy0 + iy1) / 2),
+               (fire_x0 - 6, (iy0 + iy1) / 2),
+               C.TEXT["note"], "A-ANNO-TEXT", rotation=90, align="MIDDLE_CENTER")
+        K.text(msp, "1\" CHASE + 2x4 SERVICE WALL",
+               (service_x1 + 8, (iy0 + iy1) / 2),
                C.TEXT["note"], "A-ANNO-TEXT", rotation=90, align="MIDDLE_CENTER")
 
-        # ── ADU INTERNAL WALLS ───────────────────────────────────────────
-        # Private zone: EAST end of ADU (low Y), 16' deep from east inner face.
-        # Bedroom: L-shaped, takes most of private zone.
-        # Bathroom: 8'3" wide × 9' deep, tucked against FIRE WALL (north) and
-        #   PRIVATE/COMMON WALL (west) — shares those walls, needs only 2 new walls.
-        bath_w = 99.0    # 8'3" clear X
-        bath_d = 108.0   # 9'0" clear Y
+        # -- ADU internal walls -------------------------------------------
+        bath_w = 8.25 * FT
+        bath_d = 9 * FT
+        bedroom_w = 12 * FT
+        bedroom_d = 16 * FT
+        bedroom_y0 = iy1 - bedroom_d
+        bath_y1 = bedroom_y0
+        bath_y0 = bath_y1 - bath_d
+        bath_x0 = service_x1
+        bath_x1 = bath_x0 + bath_w
+        bedroom_x1 = service_x1 + bedroom_w
 
-        # private/common divider: horizontal wall 16' from east inner face
-        priv_y = iy0 + 16 * 12         # 19 + 192 = 211"
-        K.rect(msp, (ix0, priv_y), (adu_x, priv_y + sw), "A-WALL")
+        # Bedroom is 16' in the 38' direction and about 12' wide; its cut
+        # corner eases down to the 8'3" bathroom width from the sketch.
+        cut_y1 = bedroom_y0 + 3 * FT
+        wall_segment((service_x1, bedroom_y0), (bath_x1, bedroom_y0))
+        wall_segment((bedroom_x1, cut_y1), (bedroom_x1, iy1))
 
-        # bathroom south wall (vertical): 8'3" clear from fire wall inner face (adu_x)
-        bath_x = adu_x - bath_w - sw   # 257 - 99 - 3.5 = 154.5" — outer south face
-        K.rect(msp, (bath_x, bath_east_y := priv_y - bath_d - sw),
-               (bath_x + sw, priv_y), "A-WALL")
+        # Bathroom / laundry core abuts the bedroom wall; 9' includes shower.
+        K.rect(msp, (bath_x1, bath_y0), (bath_x1 + sw, bath_y1), "A-WALL")
+        K.rect(msp, (bath_x0, bath_y0), (bath_x1 + sw, bath_y0 + sw), "A-WALL")
 
-        # bathroom east wall (horizontal): 9' clear from private/common wall inner face
-        # bath_east_y already computed above via walrus; outer face toward Y=0
-        K.rect(msp, (bath_x, bath_east_y), (adu_x, bath_east_y + sw), "A-WALL")
+        shower_d = 36.0
+        K.rect(msp, (bath_x0, bath_y1 - shower_d), (bath_x1, bath_y1), "A-OPNG")
+        K.text(msp, "SHOWER", ((bath_x0 + bath_x1) / 2, bath_y1 - shower_d / 2),
+               C.TEXT["note"], "A-ANNO-TEXT", align="MIDDLE_CENTER")
+        K.text(msp, "HP W/D", (bath_x1 - 24, bath_y0 + 66),
+               C.TEXT["note"], "A-ANNO-TEXT", align="MIDDLE_CENTER")
 
-        # ── DOORS ────────────────────────────────────────────────────────
+        # Interior doors into the bedroom and bathroom.
+        idw = 30.0
+        bath_door_y = bath_y0 + 63.0
+        K.rect(msp, (bath_x1, bath_door_y), (bath_x1 + sw, bath_door_y + idw), "A-OPNG")
+        bath_hinge = (bath_x1 + sw, bath_door_y)
+        K.line(msp, bath_hinge, (bath_x1 + sw + idw, bath_door_y), "A-DOOR")
+        K.arc(msp, bath_hinge, idw, 0, 90, "A-DOOR")
+
+        # Bedroom door on the angled wall: split the wall around the opening.
+        angle_p0 = (bath_x1, bedroom_y0)
+        angle_p1 = (bedroom_x1, cut_y1)
+        ax, ay = angle_p0
+        bx, by = angle_p1
+        adx, ady = bx - ax, by - ay
+        alen = math.hypot(adx, ady)
+        ux, uy = adx / alen, ady / alen
+        nx, ny = -uy, ux
+        gap0 = 8.0
+        gap1 = gap0 + idw
+        bed_gap0 = (ax + ux * gap0, ay + uy * gap0)
+        bed_gap1 = (ax + ux * gap1, ay + uy * gap1)
+        wall_segment(angle_p0, bed_gap0)
+        wall_segment(bed_gap1, angle_p1)
+        wall_segment(bed_gap0, bed_gap1, layer="A-OPNG")
+        bed_hinge = bed_gap1
+        bed_leaf = (bed_hinge[0] - nx * idw, bed_hinge[1] - ny * idw)
+        K.line(msp, bed_hinge, bed_leaf, "A-DOOR")
+        K.arc(msp, bed_hinge, idw, 218, 308, "A-DOOR")
+
+        # Kitchen/counter run along the right exterior wall.
+        counter_x0 = ix1 - 25.0
+        counter_y0 = iy0 + 4 * FT
+        counter_y1 = bedroom_y0 - 12.0
+        K.rect(msp, (counter_x0, counter_y0), (ix1, counter_y1), "A-WALL")
+        for label, y in [
+            ("REF", counter_y0 + 18),
+            ("RANGE", counter_y0 + 78),
+            ("SINK", counter_y0 + 150),
+            ("COUNTER", counter_y0 + 230),
+        ]:
+            K.text(msp, label, ((counter_x0 + ix1) / 2, y),
+                   C.TEXT["note"], "A-ANNO-TEXT", rotation=90, align="MIDDLE_CENTER")
+
+        # -- Doors / windows ----------------------------------------------
         dw = 36.0   # 3'-0" doors
-        ts  = self.t_sides        # 10" concrete (south wall)
         tfb = self.t_front_back   # 12" concrete (east/west walls)
 
-        def _door_west_wall(x0):
-            """Opening in west (top, Y=depth) wall; hinge at left (low-X) corner."""
+        def _door_bottom_wall(x0):
+            K.rect(msp, (x0, 0), (x0 + dw, tfb), "A-OPNG")
+            hinge = (x0, iy0)
+            K.line(msp, hinge, (x0, iy0 + dw), "A-DOOR")
+            K.arc(msp, hinge, dw, 0, 90, "A-DOOR")
+
+        def _door_top_wall(x0):
             K.rect(msp, (x0, self.depth - tfb), (x0 + dw, self.depth), "A-OPNG")
-            hinge = (x0, iy1)
-            K.line(msp, hinge, (x0, iy1 - dw), "A-DOOR")   # leaf, open into room
-            K.arc(msp, hinge, dw, 270, 360, "A-DOOR")       # swing CCW: down→right
+            hinge = (x0 + dw, iy1)
+            K.line(msp, hinge, (x0 + dw, iy1 - dw), "A-DOOR")
+            K.arc(msp, hinge, dw, 180, 270, "A-DOOR")
 
-        def _door_south_wall(y0):
-            """Opening in south (left, X=0) wall; hinge at bottom (low-Y) corner."""
-            K.rect(msp, (0, y0), (ts, y0 + dw), "A-OPNG")
-            hinge = (ix0, y0)
-            K.line(msp, hinge, (ix0 + dw, y0), "A-DOOR")   # leaf, open into room
-            K.arc(msp, hinge, dw, 0, 90, "A-DOOR")          # swing CCW: right→up
+        def _door_right_wall(y0):
+            K.rect(msp, (self.width - self.t_sides, y0), (self.width, y0 + dw), "A-OPNG")
+            hinge = (ix1, y0 + dw)
+            K.line(msp, hinge, (ix1 - dw, y0 + dw), "A-DOOR")
+            K.arc(msp, hinge, dw, 180, 270, "A-DOOR")
 
-        # ADU private entrance: west wall near south (left) corner
-        _door_west_wall(ix0 + 12.0)
+        def _window_top(x0, width=58.0):
+            K.rect(msp, (x0, self.depth - tfb), (x0 + width, self.depth), "A-GLAZ")
 
-        # ADU secondary door: south wall near east (bottom) corner
-        _door_south_wall(iy0 + 12.0)
+        def _window_bottom(x0, width=48.0):
+            K.rect(msp, (x0, 0), (x0 + width, tfb), "A-GLAZ")
 
-        # Maker space entrance: west wall, centered in north zone
-        ms_cx = (adu_x + sw + ix1) / 2
-        _door_west_wall(ms_cx - dw / 2)
+        _door_bottom_wall(ix1 - 5 * FT)          # ADU west door
+        _door_right_wall(iy1 - 5 * FT)           # ADU side door at east/kitchen end
+        _door_bottom_wall(fire_x0 - 5 * FT)      # maker west door near fire wall
+        _window_top(ix0 + 18 * FT)
+        _window_top(adu_x0 + 4 * FT, 38.0)
+        _window_bottom(ix0 + 3 * FT)
+        _window_bottom(ix0 + 20 * FT)
+        _window_bottom(adu_x0 + 5 * FT)
 
-        # Interior door from common into private zone, near south side
-        int_x = ix0 + 12.0
-        K.rect(msp, (int_x, priv_y), (int_x + dw, priv_y + sw), "A-OPNG")
-        int_hinge = (int_x, priv_y)
-        K.line(msp, int_hinge, (int_x, priv_y - dw), "A-DOOR")
-        K.arc(msp, int_hinge, dw, 270, 360, "A-DOOR")   # swings east into private zone
-
-        # ── ROOM LABELS ──────────────────────────────────────────────────
+        # -- Room labels ---------------------------------------------------
         def lbl(s, x, y, style="room"):
             K.text(msp, s, (x, y), C.TEXT[style], "A-ANNO-TEXT", align="MIDDLE_CENTER")
 
-        # Common / kitchen / living (west zone, near entrance)
-        lbl("COMMON / KITCHEN / LIVING",
-            (ix0 + adu_x) / 2,
-            (priv_y + sw + iy1) / 2)
-
-        # Bedroom: L-shaped; label in the main south portion
-        lbl("BEDROOM",
-            (ix0 + bath_x) / 2,
-            (iy0 + priv_y) / 2)
-
-        # Bathroom: NW corner of private zone, against fire wall + private/common wall
-        lbl("BATH / LAUNDRY / MECH",
-            (bath_x + sw + adu_x) / 2,
-            (bath_east_y + sw + priv_y) / 2)
-
-        # Maker space
+        lbl("BEDROOM", (service_x1 + bedroom_x1) / 2, (bedroom_y0 + iy1) / 2)
+        lbl("LIVING", (service_x1 + ix1) / 2, (iy0 + bath_y0) / 2)
+        lbl("BATH / LAUNDRY", (adu_x0 + bath_x1) / 2, (bath_y0 + bath_y1) / 2)
+        lbl("KITCHEN", ix1 - 42, (counter_y0 + counter_y1) / 2)
         lbl("MAKER SPACE / CERAMICS STUDIO",
-            (adu_x + sw + ix1) / 2,
+            (ix0 + fire_x0) / 2,
             (iy0 + iy1) / 2)
 
-        # Zone headers outside east wall (bottom of drawing)
-        lbl("ADU  (20' × 36')",
-            (ix0 + adu_x) / 2, iy0 - 48, style="title")
-        lbl("MAKER SPACE",
-            (adu_x + sw + ix1) / 2, iy0 - 48, style="title")
+        lbl("MAKER SPACE", (ix0 + fire_x0) / 2, iy0 - 48, style="title")
+        lbl("ADU  (20' × 36')", (adu_x0 + ix1) / 2, iy0 - 48, style="title")
 
     # =====================================================================
     #  STUBS for future sheets — implement from the same data

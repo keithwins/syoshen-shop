@@ -1,0 +1,67 @@
+project:
+  id: syoshen_shop
+  name: Syoshen Shop
+  sheet_id: E101
+  sheet_title: Power Plan
+  units: inches
+
+building:
+  id: bldg_shop
+  name: Existing Shop Footprint
+  footprint:
+    x: 0
+    y: 0
+    width: 696
+    depth: 456
+
+panels:
+  - id: pnl_main
+    name: Main Panel
+    x: 72
+    y: 384
+
+devices:
+  - id: rec_west_01
+    type: receptacle
+    label: R1
+    x: 120
+    y: 96
+  - id: rec_south_01
+    type: receptacle
+    label: R2
+    x: 324
+    y: 72
+  - id: rec_east_01
+    type: receptacle
+    label: R3
+    x: 552
+    y: 120
+  - id: lt_center_01
+    type: light
+    label: L1
+    x: 348
+    y: 264
+  - id: sw_entry_01
+    type: switch
+    label: S1
+    x: 96
+    y: 156
+
+circuits:
+  - id: ckt_receptacles_01
+    panel_id: pnl_main
+    breaker: 1
+    label: P1-1
+    devices:
+      - rec_west_01
+      - rec_south_01
+      - rec_east_01
+    homerun_from: rec_west_01
+  - id: ckt_lighting_01
+    panel_id: pnl_main
+    breaker: 2
+    label: P1-2
+    devices:
+      - sw_entry_01
+      - lt_center_01
+    homerun_from: sw_entry_01

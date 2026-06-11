@@ -1,0 +1,10 @@
+{
+  "status": "pass",
+  "warning_count": 0,
+  "warnings": [],
+  "summary": {
+    "panels": 1,
+    "devices": 5,
+    "circuits": 2
+  }
+}

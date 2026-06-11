@@ -20,6 +20,23 @@ python scripts/pdf_to_dxf.py source/33_Bryant_Road_Drawings.pdf -p 1 -o dxf/ref_
 Open `dxf/a101_floor_plan.dxf` in QCAD; open the reference underlay alongside to
 check the model against the original Simple City sheet.
 
+## Design Factory v0.1
+
+Build the Syoshen Shop electrical vertical slice from the default spec:
+```bash
+python3 scripts/build_design_factory.py
+```
+
+This reads `specs/design_spec.yaml` and writes:
+- `outputs/current/E101_power_plan.dxf`
+- `outputs/current/electrical_report.md`
+- `outputs/current/checks.json`
+
+To use a different spec file:
+```bash
+python3 scripts/build_design_factory.py --spec path/to/design_spec.yaml
+```
+
 ## Layout
 ```
 conventions.py        standards: DXF version, units, layers, text heights
