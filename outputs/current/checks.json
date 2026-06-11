@@ -1,7 +1,14 @@
 {
   "status": "pass",
-  "warning_count": 0,
-  "warnings": [],
+  "warning_count": 1,
+  "blocking_warning_count": 0,
+  "warnings": [
+    {
+      "id": "ckt_receptacles_01",
+      "severity": "info",
+      "message": "Circuit load is unknown (unknown)"
+    }
+  ],
   "units": {
     "canonical_drawing_unit": "inches",
     "project_units": "inches"

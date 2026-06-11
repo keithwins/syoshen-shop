@@ -46,6 +46,7 @@ devices:
     label: REC-1
     circuit_id: ckt_receptacles_01
     height: 18
+    load_note: General-use receptacle load not assigned in v0.1.
     note: West wall general-use receptacle.
     x: 120
     y: 96
@@ -54,6 +55,7 @@ devices:
     label: REC-2
     circuit_id: ckt_receptacles_01
     height: 18
+    load_note: General-use receptacle load not assigned in v0.1.
     placement:
       wall: W-SOUTH
       offset: 324
@@ -64,6 +66,7 @@ devices:
     label: REC-3
     circuit_id: ckt_receptacles_01
     height: 18
+    load_note: General-use receptacle load not assigned in v0.1.
     location: [552, 120]
   - id: lt_center_01
     type: light
@@ -89,6 +92,9 @@ circuits:
     panel_id: pnl_main
     breaker: 1
     label: P1-1
+    voltage: 120
+    poles: 1
+    description: General shop receptacles
     connection_style: symbolic_loop
     devices:
       - rec_west_01
@@ -104,6 +110,9 @@ circuits:
     panel_id: pnl_main
     breaker: 2
     label: P1-2
+    voltage: 120
+    poles: 1
+    description: Center light and entry switch
     connection_style: homerun_only
     devices:
       - sw_entry_01

@@ -84,6 +84,7 @@ class Device:
     height: float | None
     load_va: float | None
     load_watts: float | None
+    load_note: str | None
     controls: tuple[str, ...]
     controlled_by: str | None
     always_on: bool
@@ -96,6 +97,11 @@ class Circuit:
     id: str
     panel_id: str
     breaker: int | None
+    voltage: float | None
+    phase: str | None
+    poles: int | None
+    description: str | None
+    load_va: float | None
     label: str
     devices: tuple[str, ...]
     connection_sequence: tuple[str, ...]
@@ -302,6 +308,11 @@ def parse_design_spec(path: pathlib.Path) -> DesignModel:
             id=str(item["id"]),
             panel_id=str(item["panel_id"]),
             breaker=parse_optional_int(item, "breaker"),
+            voltage=parse_optional_float(item, "voltage", f"circuits.{item['id']}.voltage"),
+            phase=str(item["phase"]) if item.get("phase") else None,
+            poles=parse_optional_int(item, "poles"),
+            description=str(item["description"]) if item.get("description") else None,
+            load_va=parse_optional_float(item, "load_va", f"circuits.{item['id']}.load_va"),
             label=str(item["label"]),
             devices=tuple(str(device_id) for device_id in item.get("devices", [])),
             connection_sequence=tuple(str(device_id) for device_id in item.get("connection_sequence", item.get("devices", []))),
@@ -336,6 +347,7 @@ def parse_design_spec(path: pathlib.Path) -> DesignModel:
                 height=parse_optional_length(item, "height", f"devices.{device_id}.height"),
                 load_va=parse_optional_float(item, "load_va", f"devices.{device_id}.load_va"),
                 load_watts=parse_optional_float(item, "load_watts", f"devices.{device_id}.load_watts"),
+                load_note=str(item["load_note"]) if item.get("load_note") else None,
                 controls=tuple(str(control_id) for control_id in item.get("controls", [])),
                 controlled_by=str(item["controlled_by"]) if item.get("controlled_by") else None,
                 always_on=parse_bool(item.get("always_on"), default=False),
@@ -351,6 +363,37 @@ def parse_design_spec(path: pathlib.Path) -> DesignModel:
         devices=tuple(devices),
         circuits=circuits,
     )
+
+
+def circuit_load_va(model: DesignModel, circuit: Circuit) -> tuple[float | None, str]:
+    if circuit.load_va is not None:
+        return circuit.load_va, "explicit"
+
+    total = 0.0
+    found_load = False
+    devices = model.device_by_id
+    for device_id in circuit.devices:
+        device = devices.get(device_id)
+        if device is None:
+            continue
+        if device.load_va is not None:
+            total += device.load_va
+            found_load = True
+        elif device.load_watts is not None:
+            total += device.load_watts
+            found_load = True
+
+    if found_load:
+        return total, "computed from device loads"
+    return None, "unknown"
+
+
+def format_load(load_va: float | None) -> str:
+    return f"{format_number(load_va)} VA" if load_va is not None else "unknown"
+
+
+def circuits_for_panel(model: DesignModel, panel_id: str) -> list[Circuit]:
+    return [circuit for circuit in model.circuits if circuit.panel_id == panel_id]
 
 
 def validate(model: DesignModel) -> dict[str, Any]:
@@ -373,6 +416,8 @@ def validate(model: DesignModel) -> dict[str, Any]:
             warnings.append({"id": device.id, "message": f"Device references missing circuit {device.circuit_id}"})
         elif device.circuit_id and device.circuit_id not in device.circuit_ids:
             warnings.append({"id": device.id, "message": f"Device circuit_id {device.circuit_id} is not present in circuit membership"})
+        if (device.load_va is not None or device.load_watts is not None) and not device.circuit_ids:
+            warnings.append({"id": device.id, "message": "Device has load but no circuit"})
         if device.type == "switch":
             for controlled_id in device.controls:
                 if controlled_id not in device_ids:
@@ -385,11 +430,20 @@ def validate(model: DesignModel) -> dict[str, Any]:
             elif device.controlled_by and device.controlled_by not in device_ids:
                 warnings.append({"id": device.id, "message": f"Light controlled_by references missing switch {device.controlled_by}"})
 
+    for panel in model.panels:
+        if not circuits_for_panel(model, panel.id):
+            warnings.append({"id": panel.id, "message": "Panel has no circuits"})
+
     for circuit in model.circuits:
         if not circuit.devices:
             warnings.append({"id": circuit.id, "message": "Circuit has no devices"})
+        if circuit.breaker is None:
+            warnings.append({"id": circuit.id, "message": "Circuit has no breaker field"})
         if circuit.panel_id not in panel_ids:
             warnings.append({"id": circuit.id, "message": f"Unknown panel {circuit.panel_id}"})
+        load_va, load_source = circuit_load_va(model, circuit)
+        if load_va is None:
+            warnings.append({"id": circuit.id, "severity": "info", "message": f"Circuit load is unknown ({load_source})"})
         if circuit.connection_style == "symbolic_loop" and len(circuit.connection_sequence) < 2:
             warnings.append({"id": circuit.id, "message": "symbolic_loop connection style needs at least 2 devices"})
         if circuit.homerun and circuit.homerun_target and circuit.homerun_target not in device_ids:
@@ -408,9 +462,11 @@ def validate(model: DesignModel) -> dict[str, Any]:
             except ValueError:
                 warnings.append({"id": circuit.id, "message": f"Route point {index} is malformed"})
 
+    blocking_warnings = [warning for warning in warnings if warning.get("severity") != "info"]
     return {
-        "status": "pass" if not warnings else "warning",
+        "status": "pass" if not blocking_warnings else "warning",
         "warning_count": len(warnings),
+        "blocking_warning_count": len(blocking_warnings),
         "warnings": warnings,
         "units": {
             "canonical_drawing_unit": CANONICAL_UNITS,
@@ -645,6 +701,8 @@ def format_device_report_line(model: DesignModel, device: Device) -> str:
         parts.append(f"load {format_number(device.load_va)} VA")
     if device.load_watts is not None:
         parts.append(f"load {format_number(device.load_watts)} W")
+    if device.load_note:
+        parts.append(f"load note: {device.load_note}")
     if device.controlled_by:
         controller = model.device_by_id.get(device.controlled_by)
         controller_text = f"`{controller.label}` (`{controller.id}`)" if controller else f"`{device.controlled_by}`"
@@ -680,12 +738,39 @@ def format_circuit_report_line(model: DesignModel, checks: dict[str, Any], circu
     sequence = ", ".join(f"`{device_id}`" for device_id in circuit.connection_sequence) or "`none`"
     warnings = warnings_for_id(checks, circuit.id)
     warning_text = "; ".join(warnings) if warnings else "none"
+    load_va, load_source = circuit_load_va(model, circuit)
     return (
         f"`{circuit.id}` {circuit.label}: panel `{circuit.panel_id}`, breaker {breaker}; "
+        f"description {circuit.description or 'none'}; voltage {format_number(circuit.voltage) if circuit.voltage is not None else 'unknown'}; "
+        f"poles {circuit.poles if circuit.poles is not None else 'unknown'}; load {format_load(load_va)} ({load_source}); "
         f"devices in order {device_list}; connection sequence {sequence}; "
         f"connection style `{circuit.connection_style}`; homerun drawn {homerun_drawn_text(model, circuit)}; "
         f"warnings: {warning_text}"
     )
+
+
+def panel_schedule_lines(model: DesignModel) -> list[str]:
+    lines = [
+        "# Panel Schedule",
+        "",
+        "| Panel | Circuit | Breaker | Voltage | Poles | Description | Devices | Load | Load Source |",
+        "|---|---|---:|---:|---:|---|---|---:|---|",
+    ]
+    for panel in model.panels:
+        panel_circuits = circuits_for_panel(model, panel.id)
+        if not panel_circuits:
+            lines.append(f"| `{panel.id}` | - | - | - | - | {panel.name}: no circuits | - | unknown | none |")
+            continue
+        for circuit in panel_circuits:
+            load_va, load_source = circuit_load_va(model, circuit)
+            devices = ", ".join(f"`{device_id}`" for device_id in circuit.devices) or "`none`"
+            lines.append(
+                f"| `{panel.id}` | `{circuit.id}` | {circuit.breaker if circuit.breaker is not None else 'unknown'} | "
+                f"{format_number(circuit.voltage) if circuit.voltage is not None else 'unknown'} | "
+                f"{circuit.poles if circuit.poles is not None else 'unknown'} | "
+                f"{circuit.description or ''} | {devices} | {format_load(load_va)} | {load_source} |"
+            )
+    return lines
 
 
 def write_report(model: DesignModel, checks: dict[str, Any], path: pathlib.Path, output_paths: list[pathlib.Path]) -> None:
@@ -715,6 +800,9 @@ def write_report(model: DesignModel, checks: dict[str, Any], path: pathlib.Path,
     for circuit in model.circuits:
         lines.append(f"- {format_circuit_report_line(model, checks, circuit)}")
 
+    lines.extend(["", "## Panel Schedule", ""])
+    lines.extend(panel_schedule_lines(model)[2:])
+
     lines.extend(
         [
             "",
@@ -732,18 +820,24 @@ def write_report(model: DesignModel, checks: dict[str, Any], path: pathlib.Path,
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def write_panel_schedule(model: DesignModel, path: pathlib.Path) -> None:
+    path.write_text("\n".join(panel_schedule_lines(model)) + "\n", encoding="utf-8")
+
+
 def build(spec_path: pathlib.Path) -> list[pathlib.Path]:
     model = parse_design_spec(spec_path)
     checks = validate(model)
 
     dxf_path = OUT_DIR / "E101_power_plan.dxf"
     report_path = OUT_DIR / "electrical_report.md"
+    panel_schedule_path = OUT_DIR / "panel_schedule.md"
     checks_path = OUT_DIR / "checks.json"
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     render_dxf(model, dxf_path)
-    output_paths = [dxf_path, report_path, checks_path]
+    output_paths = [dxf_path, report_path, panel_schedule_path, checks_path]
     write_report(model, checks, report_path, output_paths)
+    write_panel_schedule(model, panel_schedule_path)
     checks_path.write_text(json.dumps(checks, indent=2) + "\n", encoding="utf-8")
 
     return output_paths

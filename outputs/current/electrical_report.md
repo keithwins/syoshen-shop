@@ -4,7 +4,7 @@
 - Sheet: `E101` Power Plan
 - Building: `bldg_shop` Existing Shop Footprint
 - Canonical drawing unit: `inches`
-- Checks: `pass` with 0 warning(s)
+- Checks: `pass` with 1 warning(s)
 
 ## Panels
 
@@ -19,9 +19,9 @@
 
 ### Receptacle
 
-- `rec_west_01`; label `REC-1`; type `receptacle`; circuit `ckt_receptacles_01` (P1-1); placement absolute `x`/`y`; resolved XY (120, 96) inches = (10'-0", 8'-0"); height 1'-6"; note: West wall general-use receptacle.
-- `rec_south_01`; label `REC-2`; type `receptacle`; circuit `ckt_receptacles_01` (P1-1); placement wall `W-SOUTH`, along 27'-0" from start, 1'-0" interior; resolved XY (324, 12) inches = (27'-0", 1'-0"); height 1'-6"
-- `rec_east_01`; label `REC-3`; type `receptacle`; circuit `ckt_receptacles_01` (P1-1); placement absolute `location`; resolved XY (552, 120) inches = (46'-0", 10'-0"); height 1'-6"
+- `rec_west_01`; label `REC-1`; type `receptacle`; circuit `ckt_receptacles_01` (P1-1); placement absolute `x`/`y`; resolved XY (120, 96) inches = (10'-0", 8'-0"); height 1'-6"; load note: General-use receptacle load not assigned in v0.1.; note: West wall general-use receptacle.
+- `rec_south_01`; label `REC-2`; type `receptacle`; circuit `ckt_receptacles_01` (P1-1); placement wall `W-SOUTH`, along 27'-0" from start, 1'-0" interior; resolved XY (324, 12) inches = (27'-0", 1'-0"); height 1'-6"; load note: General-use receptacle load not assigned in v0.1.
+- `rec_east_01`; label `REC-3`; type `receptacle`; circuit `ckt_receptacles_01` (P1-1); placement absolute `location`; resolved XY (552, 120) inches = (46'-0", 10'-0"); height 1'-6"; load note: General-use receptacle load not assigned in v0.1.
 
 ### Switch
 
@@ -29,15 +29,23 @@
 
 ## Circuits
 
-- `ckt_receptacles_01` P1-1: panel `pnl_main`, breaker 1; devices in order `rec_west_01`, `rec_south_01`, `rec_east_01`; connection sequence `rec_west_01`, `rec_south_01`, `rec_east_01`; connection style `symbolic_loop`; homerun drawn yes, from `rec_west_01`; warnings: none
-- `ckt_lighting_01` P1-2: panel `pnl_main`, breaker 2; devices in order `sw_entry_01`, `lt_center_01`; connection sequence `sw_entry_01`, `lt_center_01`; connection style `homerun_only`; homerun drawn yes, from `sw_entry_01`; warnings: none
+- `ckt_receptacles_01` P1-1: panel `pnl_main`, breaker 1; description General shop receptacles; voltage 120; poles 1; load unknown (unknown); devices in order `rec_west_01`, `rec_south_01`, `rec_east_01`; connection sequence `rec_west_01`, `rec_south_01`, `rec_east_01`; connection style `symbolic_loop`; homerun drawn yes, from `rec_west_01`; warnings: Circuit load is unknown (unknown)
+- `ckt_lighting_01` P1-2: panel `pnl_main`, breaker 2; description Center light and entry switch; voltage 120; poles 1; load 40 VA (computed from device loads); devices in order `sw_entry_01`, `lt_center_01`; connection sequence `sw_entry_01`, `lt_center_01`; connection style `homerun_only`; homerun drawn yes, from `sw_entry_01`; warnings: none
+
+## Panel Schedule
+
+| Panel | Circuit | Breaker | Voltage | Poles | Description | Devices | Load | Load Source |
+|---|---|---:|---:|---:|---|---|---:|---|
+| `pnl_main` | `ckt_receptacles_01` | 1 | 120 | 1 | General shop receptacles | `rec_west_01`, `rec_south_01`, `rec_east_01` | unknown | unknown |
+| `pnl_main` | `ckt_lighting_01` | 2 | 120 | 1 | Center light and entry switch | `sw_entry_01`, `lt_center_01` | 40 VA | computed from device loads |
 
 ## Generated Summary
 
 - Device count: 5
 - Circuit count: 2
-- Warnings count: 0
+- Warnings count: 1
 - Output files:
   - `outputs/current/E101_power_plan.dxf`
   - `outputs/current/electrical_report.md`
+  - `outputs/current/panel_schedule.md`
   - `outputs/current/checks.json`
