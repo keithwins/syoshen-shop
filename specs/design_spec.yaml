@@ -45,6 +45,15 @@ sheets:
     title: Power Plan
     kind: plan
     output: E101_power_plan.dxf
+    date: 2026-06-11
+    scale_note: 1/4" = 1'-0"
+    paper_size: ARCH_D
+    scale: 1/4" = 1'-0"
+    margin: 0.5
+    title_block_position: right
+    status: Draft / Not for Construction
+    drawn_by: Design Factory
+    checked_by: Review Required
     device_types:
       - receptacle
     circuit_ids:
@@ -61,6 +70,15 @@ sheets:
     title: Lighting and Switching Plan
     kind: plan
     output: E102_lighting_plan.dxf
+    date: 2026-06-11
+    scale_note: 1/4" = 1'-0"
+    paper_size: ARCH_D
+    scale: 1/4" = 1'-0"
+    margin: 0.5
+    title_block_position: right
+    status: Draft / Not for Construction
+    drawn_by: Design Factory
+    checked_by: Review Required
     device_types:
       - light
       - switch
@@ -79,6 +97,11 @@ sheets:
     title: Panel Schedule
     kind: panel_schedule
     output: panel_schedule.md
+    date: 2026-06-11
+    scale_note: Not to scale
+    status: Draft / Not for Construction
+    drawn_by: Design Factory
+    checked_by: Review Required
 
 devices:
   - id: rec_west_01

@@ -6,6 +6,7 @@ import math
 import pathlib
 import re
 import sys
+from datetime import date
 from dataclasses import dataclass
 from typing import Any
 
@@ -20,6 +21,14 @@ UNCIRCUITIZED_DEVICE_TYPES = {"note", "annotation"}
 DEVICE_LABEL_OFFSET = (16, 10)
 DEVICE_LABEL_HEIGHT = 4.0
 DEVICE_LABEL_LINE_GAP = 5.0
+PAPER_SIZES = {
+    "ANSI_B": (17.0, 11.0),
+    "ARCH_D": (36.0, 24.0),
+}
+TITLE_BLOCK_WIDTH = 7.5
+TITLE_BLOCK_HEIGHT = 3.0
+LEGEND_HEIGHT = 3.2
+PANEL_GUTTER = 0.35
 
 
 LAYERS = {
@@ -30,6 +39,15 @@ LAYERS = {
     "E-CONTROL": (5, "Switch legs and control relationships"),
     "E-HOMERUN": (1, "Homerun tags and leaders"),
     "E-ANNO": (6, "Electrical annotation"),
+}
+
+LEGEND_ENTRIES = {
+    "receptacle": "Duplex receptacle",
+    "switch": "Switch",
+    "light": "Lighting fixture",
+    "panel": "Electrical panel",
+    "homerun": "Homerun to panel",
+    "control_line": "Switch/control line",
 }
 
 
@@ -75,6 +93,15 @@ class Sheet:
     title: str
     kind: str
     output: str
+    date: str | None
+    scale_note: str | None
+    paper_size: str | None
+    scale: str | None
+    margin: float | None
+    title_block_position: str
+    status: str | None
+    drawn_by: str | None
+    checked_by: str | None
     device_types: tuple[str, ...]
     circuit_ids: tuple[str, ...]
     layers: tuple[str, ...]
@@ -123,6 +150,18 @@ class Circuit:
     homerun: bool
     homerun_target: str | None
     route_points: tuple[Any, ...]
+
+
+@dataclass(frozen=True)
+class SheetLayout:
+    paper_width: float
+    paper_height: float
+    margin: float
+    scale_factor: float
+    drawing_area: tuple[float, float, float, float]
+    title_block: tuple[float, float, float, float]
+    legend_area: tuple[float, float, float, float]
+    plan_origin: tuple[float, float]
 
 
 @dataclass(frozen=True)
@@ -199,6 +238,19 @@ def format_point_raw(point: tuple[float, float]) -> str:
 
 def format_point_arch(point: tuple[float, float]) -> str:
     return f"({format_feet_inches(point[0])}, {format_feet_inches(point[1])})"
+
+
+def parse_scale_factor(value: str | None) -> float:
+    if not value:
+        return 1 / 48
+    text = value.strip().lower().replace(" ", "")
+    if text in {"1/4\"=1'-0\"", "1/4in=1ft", "1/4\"=1ft"}:
+        return 1 / 48
+    if match := re.fullmatch(r"1\s*/\s*(\d+(?:\.\d+)?)", value.strip()):
+        return 1 / float(match.group(1))
+    if match := re.fullmatch(r"(\d+(?:\.\d+)?)\s*:\s*(\d+(?:\.\d+)?)", value.strip()):
+        return float(match.group(1)) / float(match.group(2))
+    return 1 / 48
 
 
 def parse_point(value: Any, field: str) -> tuple[float, float]:
@@ -286,6 +338,15 @@ def default_sheets() -> tuple[Sheet, ...]:
             title="Power Plan",
             kind="plan",
             output="E101_power_plan.dxf",
+            date=None,
+            scale_note=None,
+            paper_size=None,
+            scale=None,
+            margin=None,
+            title_block_position="right",
+            status=None,
+            drawn_by=None,
+            checked_by=None,
             device_types=(),
             circuit_ids=(),
             layers=tuple(LAYERS),
@@ -303,9 +364,18 @@ def parse_sheets(data: dict[str, Any]) -> tuple[Sheet, ...]:
     return tuple(
         Sheet(
             id=str(item["id"]),
-            title=str(item["title"]),
+            title=str(item.get("title", "")),
             kind=str(item.get("kind", "plan")),
             output=str(item["output"]),
+            date=str(item["date"]) if item.get("date") else None,
+            scale_note=str(item["scale_note"]) if item.get("scale_note") else None,
+            paper_size=str(item["paper_size"]) if item.get("paper_size") else None,
+            scale=str(item["scale"]) if item.get("scale") else None,
+            margin=parse_length_inches(item["margin"], f"sheets.{item['id']}.margin") if item.get("margin") is not None else None,
+            title_block_position=str(item.get("title_block_position", "right")),
+            status=str(item["status"]) if item.get("status") else None,
+            drawn_by=str(item["drawn_by"]) if item.get("drawn_by") else None,
+            checked_by=str(item["checked_by"]) if item.get("checked_by") else None,
             device_types=tuple(str(device_type) for device_type in item.get("device_types", [])),
             circuit_ids=tuple(str(circuit_id) for circuit_id in item.get("circuit_ids", [])),
             layers=tuple(str(layer) for layer in item.get("layers", [])),
@@ -467,6 +537,94 @@ def sheet_circuit_ids(model: DesignModel, sheet: Sheet) -> set[str]:
     return set(sheet.circuit_ids)
 
 
+def sheet_symbol_types(model: DesignModel, sheet: Sheet) -> list[str]:
+    symbols: list[str] = []
+    if sheet.show_panels:
+        symbols.append("panel")
+    for device_type in sheet.device_types:
+        if device_type not in symbols:
+            symbols.append(device_type)
+    for circuit in model.circuits:
+        if circuit.id in sheet_circuit_ids(model, sheet) and circuit.homerun:
+            symbols.append("homerun")
+            break
+    if sheet.show_controls:
+        symbols.append("control_line")
+    return symbols
+
+
+def sheet_metadata_value(sheet: Sheet, field_name: str) -> str:
+    value = getattr(sheet, field_name)
+    if value:
+        return value
+    if field_name == "date":
+        return date.today().isoformat()
+    if field_name == "scale_note":
+        return "Scale as noted"
+    if field_name == "status":
+        return "Draft / Not for Construction"
+    return ""
+
+
+def sheet_paper_size(sheet: Sheet) -> tuple[float, float]:
+    if not sheet.paper_size:
+        return PAPER_SIZES["ARCH_D"]
+    paper_size = sheet.paper_size.upper()
+    if paper_size in PAPER_SIZES:
+        return PAPER_SIZES[paper_size]
+    if match := re.fullmatch(r"(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)", paper_size.lower()):
+        return (float(match.group(1)), float(match.group(2)))
+    return PAPER_SIZES["ARCH_D"]
+
+
+def sheet_layout(model: DesignModel, sheet: Sheet) -> SheetLayout:
+    paper_width, paper_height = sheet_paper_size(sheet)
+    margin = sheet.margin if sheet.margin is not None else 0.5
+    scale_factor = parse_scale_factor(sheet.scale or sheet.scale_note)
+    title_w = TITLE_BLOCK_WIDTH
+    title_h = TITLE_BLOCK_HEIGHT
+    legend_h = LEGEND_HEIGHT
+    title_x0 = paper_width - margin - title_w
+    title_y0 = margin
+    drawing_x0 = margin
+    drawing_y0 = margin
+    drawing_x1 = title_x0 - PANEL_GUTTER
+    drawing_y1 = paper_height - margin
+    legend_x0 = title_x0
+    legend_y0 = title_y0 + title_h + PANEL_GUTTER
+    legend_x1 = paper_width - margin
+    legend_y1 = min(paper_height - margin, legend_y0 + legend_h)
+
+    fp = model.footprint
+    scaled_w = fp.width * scale_factor
+    scaled_h = fp.depth * scale_factor
+    area_w = drawing_x1 - drawing_x0
+    area_h = drawing_y1 - drawing_y0
+    plan_x = drawing_x0 + max(0, (area_w - scaled_w) / 2) - fp.x * scale_factor
+    plan_y = drawing_y0 + max(0, (area_h - scaled_h) / 2) - fp.y * scale_factor
+    return SheetLayout(
+        paper_width=paper_width,
+        paper_height=paper_height,
+        margin=margin,
+        scale_factor=scale_factor,
+        drawing_area=(drawing_x0, drawing_y0, drawing_x1, drawing_y1),
+        title_block=(title_x0, title_y0, paper_width - margin, title_y0 + title_h),
+        legend_area=(legend_x0, legend_y0, legend_x1, legend_y1),
+        plan_origin=(plan_x, plan_y),
+    )
+
+
+def sheet_point(layout: SheetLayout, point: tuple[float, float]) -> tuple[float, float]:
+    return (
+        layout.plan_origin[0] + point[0] * layout.scale_factor,
+        layout.plan_origin[1] + point[1] * layout.scale_factor,
+    )
+
+
+def sheet_len(layout: SheetLayout, value: float) -> float:
+    return value * layout.scale_factor
+
+
 def validate(model: DesignModel) -> dict[str, Any]:
     warnings: list[dict[str, str]] = []
     panel_ids = set(model.panel_by_id)
@@ -477,16 +635,38 @@ def validate(model: DesignModel) -> dict[str, Any]:
     device_sheet_ids: dict[str, list[str]] = {device.id: [] for device in model.devices}
 
     for sheet in model.sheets:
+        if not sheet.title:
+            warnings.append({"id": sheet.id, "message": "Sheet has no title"})
+        for field_name in ("date", "scale_note", "status"):
+            if not getattr(sheet, field_name):
+                warnings.append({"id": sheet.id, "severity": "info", "message": f"Sheet title block metadata missing {field_name}"})
         for device_type in sheet.device_types:
             if device_type not in known_device_types and device_type != "equipment":
                 warnings.append({"id": sheet.id, "message": f"Sheet references unknown device type {device_type}"})
+            if device_type not in LEGEND_ENTRIES:
+                warnings.append({"id": sheet.id, "message": f"Sheet includes device type {device_type} with no legend entry"})
         for circuit_id in sheet.circuit_ids:
             if circuit_id not in circuit_ids:
                 warnings.append({"id": sheet.id, "message": f"Sheet references unknown circuit {circuit_id}"})
         for layer in sheet.layers:
             if layer not in LAYERS:
                 warnings.append({"id": sheet.id, "message": f"Sheet references unknown layer {layer}"})
+        for symbol_type in sheet_symbol_types(model, sheet):
+            if symbol_type not in LEGEND_ENTRIES:
+                warnings.append({"id": sheet.id, "message": f"Sheet symbol type {symbol_type} has no legend entry"})
         if sheet.kind == "plan":
+            layout = sheet_layout(model, sheet)
+            dx0, dy0, dx1, dy1 = layout.drawing_area
+            scaled_w = model.footprint.width * layout.scale_factor
+            scaled_h = model.footprint.depth * layout.scale_factor
+            if scaled_w > dx1 - dx0 or scaled_h > dy1 - dy0:
+                warnings.append({"id": sheet.id, "message": "Plan geometry does not fit inside drawing area at selected scale"})
+            tx0, ty0, tx1, ty1 = layout.title_block
+            lx0, ly0, lx1, ly1 = layout.legend_area
+            if not (tx0 >= dx1 or tx1 <= dx0 or ty0 >= dy1 or ty1 <= dy0):
+                warnings.append({"id": sheet.id, "message": "Title block overlaps drawing area"})
+            if not (lx0 >= dx1 or lx1 <= dx0 or ly0 >= dy1 or ly1 <= dy0):
+                warnings.append({"id": sheet.id, "message": "Legend overlaps drawing area"})
             for device_id in sheet_device_ids(model, sheet):
                 device_sheet_ids.setdefault(device_id, []).append(sheet.id)
 
@@ -592,6 +772,75 @@ def add_text(msp: Any, text: str, point: tuple[float, float], height: float = 8.
     entity.set_placement(point)
 
 
+def draw_legend_symbol(msp: Any, symbol_type: str, x: float, y: float) -> None:
+    if symbol_type == "receptacle":
+        msp.add_circle((x, y), 0.08, dxfattribs={"layer": "E-DEVICE"})
+        msp.add_line((x - 0.06, y - 0.03), (x + 0.06, y - 0.03), dxfattribs={"layer": "E-DEVICE"})
+        msp.add_line((x - 0.06, y + 0.03), (x + 0.06, y + 0.03), dxfattribs={"layer": "E-DEVICE"})
+    elif symbol_type == "switch":
+        msp.add_circle((x, y), 0.08, dxfattribs={"layer": "E-DEVICE"})
+        add_text(msp, "S", (x - 0.04, y - 0.05), 0.08, "E-DEVICE")
+    elif symbol_type == "light":
+        msp.add_circle((x, y), 0.1, dxfattribs={"layer": "E-DEVICE"})
+        msp.add_line((x - 0.07, y - 0.07), (x + 0.07, y + 0.07), dxfattribs={"layer": "E-DEVICE"})
+        msp.add_line((x - 0.07, y + 0.07), (x + 0.07, y - 0.07), dxfattribs={"layer": "E-DEVICE"})
+    elif symbol_type == "panel":
+        msp.add_lwpolyline([(x - 0.08, y - 0.1), (x + 0.08, y - 0.1), (x + 0.08, y + 0.1), (x - 0.08, y + 0.1)], close=True, dxfattribs={"layer": "E-PANEL"})
+    elif symbol_type == "homerun":
+        msp.add_line((x - 0.14, y), (x + 0.14, y), dxfattribs={"layer": "E-CIRCUIT"})
+        draw_arrowhead(msp, (x - 0.14, y), (x + 0.14, y), "E-CIRCUIT", size=0.08)
+    elif symbol_type == "control_line":
+        msp.add_line((x - 0.14, y), (x + 0.14, y), dxfattribs={"layer": "E-CONTROL"})
+
+
+def draw_sheet_frame(msp: Any, layout: SheetLayout) -> None:
+    msp.add_lwpolyline(
+        [(0, 0), (layout.paper_width, 0), (layout.paper_width, layout.paper_height), (0, layout.paper_height)],
+        close=True,
+        dxfattribs={"layer": "E-ANNO"},
+    )
+    m = layout.margin
+    msp.add_lwpolyline(
+        [(m, m), (layout.paper_width - m, m), (layout.paper_width - m, layout.paper_height - m), (m, layout.paper_height - m)],
+        close=True,
+        dxfattribs={"layer": "E-ANNO"},
+    )
+
+
+def draw_sheet_furniture(msp: Any, model: DesignModel, sheet: Sheet, layout: SheetLayout) -> None:
+    title_x, title_y, title_x1, title_y1 = layout.title_block
+    title_w = title_x1 - title_x
+    title_h = title_y1 - title_y
+    msp.add_lwpolyline(
+        [(title_x, title_y), (title_x + title_w, title_y), (title_x + title_w, title_y + title_h), (title_x, title_y + title_h)],
+        close=True,
+        dxfattribs={"layer": "E-ANNO"},
+    )
+    add_text(msp, model.project.name, (title_x + 0.25, title_y + title_h - 0.35), 0.16, "E-ANNO")
+    add_text(msp, f"{sheet.id} {sheet.title}", (title_x + 0.25, title_y + title_h - 0.72), 0.16, "E-ANNO")
+    add_text(msp, f"Date: {sheet_metadata_value(sheet, 'date')}", (title_x + 0.25, title_y + title_h - 1.08), 0.11, "E-ANNO")
+    add_text(msp, f"Scale: {sheet_metadata_value(sheet, 'scale_note')}", (title_x + 0.25, title_y + title_h - 1.38), 0.11, "E-ANNO")
+    add_text(msp, f"Status: {sheet_metadata_value(sheet, 'status')}", (title_x + 0.25, title_y + title_h - 1.68), 0.11, "E-ANNO")
+    if sheet.drawn_by:
+        add_text(msp, f"Drawn: {sheet.drawn_by}", (title_x + 0.25, title_y + 0.45), 0.11, "E-ANNO")
+    if sheet.checked_by:
+        add_text(msp, f"Checked: {sheet.checked_by}", (title_x + 3.75, title_y + 0.45), 0.11, "E-ANNO")
+
+    legend_x, legend_y, legend_x1, legend_y1 = layout.legend_area
+    msp.add_lwpolyline(
+        [(legend_x, legend_y), (legend_x1, legend_y), (legend_x1, legend_y1), (legend_x, legend_y1)],
+        close=True,
+        dxfattribs={"layer": "E-ANNO"},
+    )
+    add_text(msp, "Legend", (legend_x + 0.2, legend_y1 - 0.35), 0.16, "E-ANNO")
+    y = legend_y1 - 0.7
+    for symbol_type in sheet_symbol_types(model, sheet):
+        label = LEGEND_ENTRIES.get(symbol_type, symbol_type)
+        draw_legend_symbol(msp, symbol_type, legend_x + 0.35, y + 0.05)
+        add_text(msp, label, (legend_x + 0.75, y), 0.11, "E-ANNO")
+        y -= 0.33
+
+
 def draw_receptacle(msp: Any, device: Device) -> None:
     msp.add_circle((device.x, device.y), 7, dxfattribs={"layer": "E-DEVICE"})
     msp.add_line((device.x - 5, device.y - 3), (device.x + 5, device.y - 3), dxfattribs={"layer": "E-DEVICE"})
@@ -634,7 +883,31 @@ def draw_device(msp: Any, device: Device, circuit_ids: list[str]) -> None:
     draw_device_label(msp, device, circuit_ids)
 
 
-def loopy_points(points: list[tuple[float, float]]) -> list[tuple[float, float]]:
+def draw_device_on_sheet(msp: Any, device: Device, circuit_ids: list[str], layout: SheetLayout) -> None:
+    x, y = sheet_point(layout, (device.x, device.y))
+    s = layout.scale_factor
+    if device.type == "receptacle":
+        msp.add_circle((x, y), 7 * s, dxfattribs={"layer": "E-DEVICE"})
+        msp.add_line((x - 5 * s, y - 3 * s), (x + 5 * s, y - 3 * s), dxfattribs={"layer": "E-DEVICE"})
+        msp.add_line((x - 5 * s, y + 3 * s), (x + 5 * s, y + 3 * s), dxfattribs={"layer": "E-DEVICE"})
+    elif device.type == "switch":
+        msp.add_circle((x, y), 7 * s, dxfattribs={"layer": "E-DEVICE"})
+        add_text(msp, "S", (x - 3 * s, y - 4 * s), 8 * s, "E-DEVICE")
+    elif device.type == "light":
+        msp.add_circle((x, y), 11 * s, dxfattribs={"layer": "E-DEVICE"})
+        msp.add_line((x - 8 * s, y - 8 * s), (x + 8 * s, y + 8 * s), dxfattribs={"layer": "E-DEVICE"})
+        msp.add_line((x - 8 * s, y + 8 * s), (x + 8 * s, y - 8 * s), dxfattribs={"layer": "E-DEVICE"})
+    else:
+        msp.add_circle((x, y), 5 * s, dxfattribs={"layer": "E-DEVICE"})
+
+    label_x = x + DEVICE_LABEL_OFFSET[0] * s
+    label_y = y + DEVICE_LABEL_OFFSET[1] * s
+    add_text(msp, device.label, (label_x, label_y), DEVICE_LABEL_HEIGHT * s, "E-ANNO")
+    if circuit_ids:
+        add_text(msp, "/".join(circuit_ids), (label_x, label_y - DEVICE_LABEL_LINE_GAP * s), DEVICE_LABEL_HEIGHT * s, "E-ANNO")
+
+
+def loopy_points(points: list[tuple[float, float]], amplitude: float = 8) -> list[tuple[float, float]]:
     if len(points) < 2:
         return points
 
@@ -653,13 +926,13 @@ def loopy_points(points: list[tuple[float, float]]) -> list[tuple[float, float]]
         samples = loops * 6
         for index in range(1, samples):
             t = index / samples
-            offset = 8 * math.sin(t * math.pi * 2 * loops)
+            offset = amplitude * math.sin(t * math.pi * 2 * loops)
             result.append((sx + dx * t + nx * offset, sy + dy * t + ny * offset))
         result.append(end)
     return result
 
 
-def draw_arrowhead(msp: Any, start: tuple[float, float], end: tuple[float, float], layer: str) -> None:
+def draw_arrowhead(msp: Any, start: tuple[float, float], end: tuple[float, float], layer: str, size: float = 8) -> None:
     sx, sy = start
     ex, ey = end
     dx = ex - sx
@@ -671,7 +944,6 @@ def draw_arrowhead(msp: Any, start: tuple[float, float], end: tuple[float, float
     uy = dy / length
     px = -uy
     py = ux
-    size = 8
     base = (ex - ux * size, ey - uy * size)
     left = (base[0] + px * size * 0.45, base[1] + py * size * 0.45)
     right = (base[0] - px * size * 0.45, base[1] - py * size * 0.45)
@@ -703,6 +975,24 @@ def draw_control_relationships(msp: Any, model: DesignModel, visible_device_ids:
             add_text(msp, f"{switch.label}->{controlled.label}", midpoint, 4, "E-ANNO")
 
 
+def draw_control_relationships_on_sheet(msp: Any, model: DesignModel, visible_device_ids: set[str], layout: SheetLayout) -> None:
+    devices = model.device_by_id
+    for switch in model.devices:
+        if switch.type != "switch" or switch.id not in visible_device_ids:
+            continue
+        for controlled_id in switch.controls:
+            if controlled_id not in visible_device_ids:
+                continue
+            controlled = devices.get(controlled_id)
+            if controlled is None:
+                continue
+            start = sheet_point(layout, (switch.x, switch.y))
+            end = sheet_point(layout, (controlled.x, controlled.y))
+            msp.add_line(start, end, dxfattribs={"layer": "E-CONTROL"})
+            midpoint = ((start[0] + end[0]) / 2 + 6 * layout.scale_factor, (start[1] + end[1]) / 2 + 6 * layout.scale_factor)
+            add_text(msp, f"{switch.label}->{controlled.label}", midpoint, 4 * layout.scale_factor, "E-ANNO")
+
+
 def should_draw_homerun(circuit: Circuit) -> bool:
     return circuit.homerun and circuit.connection_style in {"symbolic_loop", "homerun_only"}
 
@@ -732,45 +1022,80 @@ def render_circuit(msp: Any, model: DesignModel, circuit: Circuit, visible_devic
         draw_homerun(msp, circuit, panels[circuit.panel_id], devices[circuit.homerun_target])
 
 
+def draw_homerun_on_sheet(msp: Any, circuit: Circuit, panel: Panel, source: Device, layout: SheetLayout) -> None:
+    start = sheet_point(layout, (source.x, source.y))
+    end = sheet_point(layout, (panel.x, panel.y))
+    msp.add_line(start, end, dxfattribs={"layer": "E-CIRCUIT"})
+    draw_arrowhead(msp, start, end, "E-CIRCUIT", size=8 * layout.scale_factor)
+    add_text(msp, f"HR {circuit.id} -> {panel.id}", ((start[0] + end[0]) / 2 + 8 * layout.scale_factor, (start[1] + end[1]) / 2 + 8 * layout.scale_factor), 5 * layout.scale_factor, "E-ANNO")
+
+
+def render_circuit_on_sheet(msp: Any, model: DesignModel, circuit: Circuit, visible_device_ids: set[str], layout: SheetLayout) -> None:
+    devices = model.device_by_id
+    panels = model.panel_by_id
+
+    if circuit.connection_style == "symbolic_loop":
+        sequence_points = [
+            sheet_point(layout, (devices[device_id].x, devices[device_id].y))
+            for device_id in circuit.connection_sequence
+            if device_id in devices and device_id in visible_device_ids
+        ]
+        if len(sequence_points) > 1:
+            msp.add_lwpolyline(loopy_points(sequence_points, amplitude=8 * layout.scale_factor), dxfattribs={"layer": "E-CIRCUIT"})
+
+    if (
+        should_draw_homerun(circuit)
+        and circuit.panel_id in panels
+        and circuit.homerun_target in devices
+        and circuit.homerun_target in visible_device_ids
+    ):
+        draw_homerun_on_sheet(msp, circuit, panels[circuit.panel_id], devices[circuit.homerun_target], layout)
+
+
 def render_dxf(model: DesignModel, sheet: Sheet, path: pathlib.Path) -> None:
     doc = ezdxf.new("R2013", setup=True)
     doc.header["$INSUNITS"] = 1
     add_layers(doc)
     msp = doc.modelspace()
+    layout = sheet_layout(model, sheet)
+    draw_sheet_frame(msp, layout)
 
     fp = model.footprint
     corners = [
-        (fp.x, fp.y),
-        (fp.x + fp.width, fp.y),
-        (fp.x + fp.width, fp.y + fp.depth),
-        (fp.x, fp.y + fp.depth),
+        sheet_point(layout, (fp.x, fp.y)),
+        sheet_point(layout, (fp.x + fp.width, fp.y)),
+        sheet_point(layout, (fp.x + fp.width, fp.y + fp.depth)),
+        sheet_point(layout, (fp.x, fp.y + fp.depth)),
     ]
     msp.add_lwpolyline(corners, close=True, dxfattribs={"layer": "A-WALL"})
-    add_text(msp, f"{sheet.id} {sheet.title}", (fp.x, fp.y + fp.depth + 24), 12)
-    add_text(msp, f"{fp.name} ({fp.id})", (fp.x + 12, fp.y + fp.depth - 24), 7)
+    add_text(msp, f"{fp.name} ({fp.id})", sheet_point(layout, (fp.x + 12, fp.y + fp.depth - 24)), 7 * layout.scale_factor, "E-ANNO")
 
     if sheet.show_panels:
         for panel in model.panels:
+            px, py = sheet_point(layout, (panel.x, panel.y))
+            sx = layout.scale_factor
             msp.add_lwpolyline(
-                [(panel.x - 10, panel.y - 14), (panel.x + 10, panel.y - 14), (panel.x + 10, panel.y + 14), (panel.x - 10, panel.y + 14)],
+                [(px - 10 * sx, py - 14 * sx), (px + 10 * sx, py - 14 * sx), (px + 10 * sx, py + 14 * sx), (px - 10 * sx, py + 14 * sx)],
                 close=True,
                 dxfattribs={"layer": "E-PANEL"},
             )
-            add_text(msp, f"{panel.name} {panel.id}", (panel.x + 16, panel.y - 4), 6, "E-PANEL")
+            add_text(msp, f"{panel.name} {panel.id}", (px + 16 * sx, py - 4 * sx), 6 * sx, "E-PANEL")
 
     visible_device_ids = sheet_device_ids(model, sheet)
     visible_circuit_ids = sheet_circuit_ids(model, sheet)
 
     for device in model.devices:
         if device.id in visible_device_ids:
-            draw_device(msp, device, circuit_ids_for_device(model, device))
+            draw_device_on_sheet(msp, device, circuit_ids_for_device(model, device), layout)
 
     if sheet.show_controls:
-        draw_control_relationships(msp, model, visible_device_ids)
+        draw_control_relationships_on_sheet(msp, model, visible_device_ids, layout)
 
     for circuit in model.circuits:
         if circuit.id in visible_circuit_ids:
-            render_circuit(msp, model, circuit, visible_device_ids)
+            render_circuit_on_sheet(msp, model, circuit, visible_device_ids, layout)
+
+    draw_sheet_furniture(msp, model, sheet, layout)
 
     path.parent.mkdir(parents=True, exist_ok=True)
     doc.saveas(path)
@@ -892,13 +1217,26 @@ def sheet_output_path(sheet: Sheet) -> pathlib.Path:
 
 
 def sheet_summary_line(model: DesignModel, sheet: Sheet) -> str:
+    symbols = ", ".join(f"`{symbol}`" for symbol in sheet_symbol_types(model, sheet)) or "`none`"
+    layout = sheet_layout(model, sheet) if sheet.kind == "plan" else None
+    layout_text = ""
+    if layout:
+        layout_text = (
+            f"frame {format_number(layout.paper_width)} x {format_number(layout.paper_height)} in; "
+            f"margin {format_number(layout.margin)} in; title block `{sheet.title_block_position}`; "
+        )
+    metadata = (
+        f"date `{sheet_metadata_value(sheet, 'date')}`, "
+        f"scale `{sheet_metadata_value(sheet, 'scale_note')}`, "
+        f"status `{sheet_metadata_value(sheet, 'status')}`"
+    )
     if sheet.kind == "panel_schedule":
-        return f"`{sheet.id}` {sheet.title}: panel schedule from full model; output `{sheet.output}`"
+        return f"`{sheet.id}` {sheet.title}: panel schedule from full model; {metadata}; legend symbols {symbols}; output `{sheet.output}`"
     device_types = ", ".join(f"`{device_type}`" for device_type in sheet.device_types) if sheet.device_types else "`all`"
     circuit_ids = ", ".join(f"`{circuit_id}`" for circuit_id in sheet.circuit_ids) if sheet.circuit_ids else "`all`"
     return (
         f"`{sheet.id}` {sheet.title}: device types {device_types}; "
-        f"circuits {circuit_ids}; output `{sheet.output}`"
+        f"circuits {circuit_ids}; {layout_text}{metadata}; legend symbols {symbols}; output `{sheet.output}`"
     )
 
 

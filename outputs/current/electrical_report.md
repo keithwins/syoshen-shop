@@ -11,9 +11,9 @@
 
 ## Generated Sheets
 
-- `E101` Power Plan: device types `receptacle`; circuits `ckt_receptacles_01`; output `E101_power_plan.dxf`
-- `E102` Lighting and Switching Plan: device types `light`, `switch`; circuits `ckt_lighting_01`; output `E102_lighting_plan.dxf`
-- `E201` Panel Schedule: panel schedule from full model; output `panel_schedule.md`
+- `E101` Power Plan: device types `receptacle`; circuits `ckt_receptacles_01`; frame 36 x 24 in; margin 0.5 in; title block `right`; date `2026-06-11`, scale `1/4" = 1'-0"`, status `Draft / Not for Construction`; legend symbols `panel`, `receptacle`, `homerun`; output `E101_power_plan.dxf`
+- `E102` Lighting and Switching Plan: device types `light`, `switch`; circuits `ckt_lighting_01`; frame 36 x 24 in; margin 0.5 in; title block `right`; date `2026-06-11`, scale `1/4" = 1'-0"`, status `Draft / Not for Construction`; legend symbols `panel`, `light`, `switch`, `homerun`, `control_line`; output `E102_lighting_plan.dxf`
+- `E201` Panel Schedule: panel schedule from full model; date `2026-06-11`, scale `Not to scale`, status `Draft / Not for Construction`; legend symbols `panel`, `homerun`; output `panel_schedule.md`
 
 ## Devices
 
