@@ -4,35 +4,430 @@ project:
   sheet_id: E101
   sheet_title: Power Plan
   units: inches
+  baseline_status: a201_imported_baseline
+  location: 33 Bryant Road, Cummington, MA
+  source_note: Architectural baseline hand-curated from reference/a201_old/a201_proposed_plan.dxf; YAML is now the source of truth.
 
-# Numeric length values are canonical drawing inches.
-# The parser also accepts explicit strings such as 27ft, 27', 324in, or 12in.
+# Coordinate convention:
+# - Origin (0, 0) is the outside lower-left / southwest footprint corner.
+# - +X runs east/right along the 58 ft building length.
+# - +Y runs north/up along the 38 ft building depth.
+# - Numeric length values are canonical drawing inches.
+# - The parser also accepts explicit strings such as 27ft, 27', 324in, or 12in.
+# Wall-relative device placement:
+#   placement:
+#     wall: W-EXT-SOUTH   # stable wall ID
+#     offset: 324         # distance along wall from wall start
+#     standoff: 12        # perpendicular distance inward from wall
+#     side: interior
 
 building:
   id: bldg_shop
-  name: Existing Shop Footprint
+  name: A201 Proposed First-Floor Baseline
+  baseline_status: imported_from_a201_reference
+  source: reference/a201_old/a201_proposed_plan.dxf
   footprint:
     x: 0
     y: 0
     width: 696
     depth: 456
   walls:
-    - id: W-SOUTH
+    # Exterior concrete shell from A-WALL-CONC. These are stable placement
+    # references, not a live dependency on the old DXF.
+    - id: W-EXT-SOUTH
       start: [0, 0]
       end: [696, 0]
       interior: north
-    - id: W-EAST
+      role: exterior
+      thickness: 12
+      source: A201 A-WALL-CONC
+    - id: W-EXT-EAST
       start: [696, 0]
       end: [696, 456]
       interior: west
-    - id: W-NORTH
+      role: exterior
+      thickness: 10
+      source: A201 A-WALL-CONC
+    - id: W-EXT-NORTH
       start: [696, 456]
       end: [0, 456]
       interior: south
-    - id: W-WEST
+      role: exterior
+      thickness: 12
+      source: A201 A-WALL-CONC
+    - id: W-EXT-WEST
       start: [0, 456]
       end: [0, 0]
       interior: east
+      role: exterior
+      thickness: 10
+      source: A201 A-WALL-CONC
+
+    # Inner framed face from A-WALL, included as major background geometry.
+    - id: W-INNER-SOUTH
+      start: [17, 19]
+      end: [679, 19]
+      interior: north
+      role: interior_face
+      thickness: 3.5
+      source: A201 A-WALL
+    - id: W-INNER-EAST
+      start: [679, 19]
+      end: [679, 437]
+      interior: west
+      role: interior_face
+      thickness: 3.5
+      source: A201 A-WALL
+    - id: W-INNER-NORTH
+      start: [679, 437]
+      end: [17, 437]
+      interior: south
+      role: interior_face
+      thickness: 3.5
+      source: A201 A-WALL
+    - id: W-INNER-WEST
+      start: [17, 437]
+      end: [17, 19]
+      interior: east
+      role: interior_face
+      thickness: 3.5
+      source: A201 A-WALL
+
+    # Major interior partitions only. Door swings, windows, hatches,
+    # appliance labels, dimensions, and annotation text are intentionally
+    # omitted from this baseline import.
+    - id: W-FIRE-MAKER-ADU
+      start: [437.25, 19]
+      end: [437.25, 437]
+      interior: east
+      role: fire_partition
+      thickness: 3.5
+      source: A201 A-WALL-FIRE
+    - id: W-SERVICE-CHASE
+      start: [441.75, 19]
+      end: [441.75, 437]
+      interior: east
+      role: service_chase
+      thickness: 3.5
+      source: A201 A-WALL
+    - id: W-BATH-SOUTH
+      start: [443.5, 138.75]
+      end: [546, 138.75]
+      interior: north
+      role: interior_partition
+      thickness: 3.5
+      source: A201 A-WALL
+    - id: W-BATH-EAST
+      start: [544.25, 137]
+      end: [544.25, 245]
+      interior: west
+      role: interior_partition
+      thickness: 3.5
+      source: A201 A-WALL
+    - id: W-BATH-NORTH
+      start: [443.5, 245]
+      end: [542.5, 245]
+      interior: south
+      role: interior_partition
+      thickness: 3.5
+      source: A201 A-WALL
+    - id: W-BEDROOM-ANGLED
+      start: [542.5, 245]
+      end: [587.5, 281]
+      interior: north
+      role: interior_partition
+      thickness: 3.5
+      source: A201 A-WALL
+    - id: W-BEDROOM-EAST
+      start: [587.5, 281]
+      end: [587.5, 437]
+      interior: west
+      role: interior_partition
+      thickness: 3.5
+      source: A201 A-WALL
+  reference_geometry:
+    # Curated architectural reference linework from selected A201 layers.
+    # This is background-only geometry; electrical logic still comes from the
+    # clean wall/device/circuit model above.
+    - id: bg_shell
+      source_layer: A-WALL-CONC
+      note: Exterior shell and inner concrete face.
+      entities:
+        - kind: lwpolyline
+          closed: true
+          points:
+            - [0, 0]
+            - [696, 0]
+            - [696, 456]
+            - [0, 456]
+        - kind: lwpolyline
+          closed: true
+          points:
+            - [10, 12]
+            - [686, 12]
+            - [686, 444]
+            - [10, 444]
+    - id: bg_framing
+      source_layer: A-WALL
+      note: Inner framed face, major partitions, and counter/fixture context.
+      entities:
+        - kind: lwpolyline
+          closed: true
+          points:
+            - [17, 19]
+            - [679, 19]
+            - [679, 437]
+            - [17, 437]
+        - kind: lwpolyline
+          closed: true
+          points:
+            - [13.5, 15.5]
+            - [682.5, 15.5]
+            - [682.5, 440.5]
+            - [13.5, 440.5]
+        - kind: lwpolyline
+          closed: true
+          points:
+            - [440, 19]
+            - [443.5, 19]
+            - [443.5, 437]
+            - [440, 437]
+        - kind: lwpolyline
+          closed: true
+          points:
+            - [443.5, 246.75]
+            - [542.5, 246.75]
+            - [542.5, 243.25]
+            - [443.5, 243.25]
+        - kind: lwpolyline
+          closed: true
+          points:
+            - [585.75, 281]
+            - [585.75, 437]
+            - [589.25, 437]
+            - [589.25, 281]
+        - kind: lwpolyline
+          closed: true
+          points:
+            - [542.5, 137]
+            - [546, 137]
+            - [546, 245]
+            - [542.5, 245]
+        - kind: lwpolyline
+          closed: true
+          points:
+            - [443.5, 137]
+            - [546, 137]
+            - [546, 140.5]
+            - [443.5, 140.5]
+        - kind: lwpolyline
+          closed: true
+          points:
+            - [541.407, 246.367]
+            - [547.654, 251.364]
+            - [549.84, 248.631]
+            - [543.593, 243.633]
+        - kind: lwpolyline
+          closed: true
+          points:
+            - [571.08, 270.105]
+            - [586.407, 282.367]
+            - [588.593, 279.633]
+            - [573.266, 267.372]
+        - kind: lwpolyline
+          closed: true
+          points:
+            - [654, 67]
+            - [679, 67]
+            - [679, 233]
+            - [654, 233]
+    - id: bg_fire
+      source_layer: A-WALL-FIRE
+      note: Fire separation wall between the maker space and ADU.
+      entities:
+        - kind: lwpolyline
+          closed: true
+          points:
+            - [435.5, 19]
+            - [439, 19]
+            - [439, 437]
+            - [435.5, 437]
+    - id: bg_openings
+      source_layer: A-OPNG
+      note: Openings and opening rectangles only; no door hardware or annotation text.
+      entities:
+        - kind: lwpolyline
+          closed: true
+          points:
+            - [443.5, 209]
+            - [542.5, 209]
+            - [542.5, 245]
+            - [443.5, 245]
+        - kind: lwpolyline
+          closed: true
+          points:
+            - [542.5, 200]
+            - [546, 200]
+            - [546, 230]
+            - [542.5, 230]
+        - kind: lwpolyline
+          closed: true
+          points:
+            - [547.654, 251.364]
+            - [571.08, 270.105]
+            - [573.266, 267.372]
+            - [549.84, 248.631]
+        - kind: lwpolyline
+          closed: true
+          points:
+            - [619, 0]
+            - [655, 0]
+            - [655, 12]
+            - [619, 12]
+        - kind: lwpolyline
+          closed: true
+          points:
+            - [686, 377]
+            - [696, 377]
+            - [696, 413]
+            - [686, 413]
+        - kind: lwpolyline
+          closed: true
+          points:
+            - [375.5, 0]
+            - [411.5, 0]
+            - [411.5, 12]
+            - [375.5, 12]
+    - id: bg_doors
+      source_layer: A-DOOR
+      note: Door leaves and swings only.
+      entities:
+        - kind: line
+          start: [546, 200]
+          end: [576, 200]
+        - kind: arc
+          center: [546, 200]
+          radius: 30
+          start_angle: 0
+          end_angle: 90
+        - kind: line
+          start: [572.173, 268.738]
+          end: [590.914, 245.312]
+        - kind: arc
+          center: [572.173, 268.738]
+          radius: 30
+          start_angle: 218
+          end_angle: 308
+        - kind: line
+          start: [619, 19]
+          end: [619, 55]
+        - kind: arc
+          center: [619, 19]
+          radius: 36
+          start_angle: 0
+          end_angle: 90
+        - kind: line
+          start: [679, 413]
+          end: [643, 413]
+        - kind: arc
+          center: [679, 413]
+          radius: 36
+          start_angle: 180
+          end_angle: 270
+        - kind: line
+          start: [375.5, 19]
+          end: [375.5, 55]
+        - kind: arc
+          center: [375.5, 19]
+          radius: 36
+          start_angle: 0
+          end_angle: 90
+    - id: bg_glazing
+      source_layer: A-GLAZ
+      note: Glazing rectangles only; no annotation text.
+      entities:
+        - kind: lwpolyline
+          closed: true
+          points:
+            - [233, 444]
+            - [291, 444]
+            - [291, 456]
+            - [233, 456]
+        - kind: lwpolyline
+          closed: true
+          points:
+            - [487, 444]
+            - [525, 444]
+            - [525, 456]
+            - [487, 456]
+        - kind: lwpolyline
+          closed: true
+          points:
+            - [53, 0]
+            - [101, 0]
+            - [101, 12]
+            - [53, 12]
+        - kind: lwpolyline
+          closed: true
+          points:
+            - [257, 0]
+            - [305, 0]
+            - [305, 12]
+            - [257, 12]
+        - kind: lwpolyline
+          closed: true
+          points:
+            - [499, 0]
+            - [547, 0]
+            - [547, 12]
+            - [499, 12]
+  spaces:
+    - id: ZONE_MAKER_SPACE
+      name: Maker Space / Ceramics Studio
+      type: shop
+      boundary:
+        - [17, 19]
+        - [435.5, 19]
+        - [435.5, 437]
+        - [17, 437]
+      note: Inferred from A201 wall geometry and room label; west of fire separation.
+    - id: ZONE_ADU_LIVING
+      name: ADU Living Zone
+      type: adu_living
+      boundary:
+        - [443.5, 19]
+        - [679, 19]
+        - [679, 137]
+        - [443.5, 137]
+      note: Living area inferred from A201 label; open relationship to kitchen should be reviewed.
+    - id: ZONE_ADU_KITCHEN
+      name: ADU Kitchen Zone
+      type: kitchen
+      boundary:
+        - [654, 137]
+        - [679, 137]
+        - [679, 245]
+        - [654, 245]
+      note: Approximate kitchen zone from A201 label/counter run; TODO verify exact design boundary.
+    - id: ZONE_ADU_BATH_LAUNDRY
+      name: ADU Bath / Laundry
+      type: bathroom_laundry
+      boundary:
+        - [443.5, 137]
+        - [546, 137]
+        - [546, 245]
+        - [443.5, 245]
+      note: Inferred from A201 bath/laundry partitions.
+    - id: ZONE_ADU_BEDROOM
+      name: ADU Bedroom
+      type: bedroom
+      boundary:
+        - [542.5, 245]
+        - [587.5, 281]
+        - [587.5, 437]
+        - [443.5, 437]
+        - [443.5, 245]
+      note: Inferred from A201 bedroom partitions; door opening is intentionally omitted.
 
 panels:
   - id: pnl_main
@@ -120,7 +515,7 @@ devices:
     height: 18
     load_note: General-use receptacle load not assigned in v0.1.
     placement:
-      wall: W-SOUTH
+      wall: W-EXT-SOUTH
       offset: 324
       standoff: 12
       side: interior

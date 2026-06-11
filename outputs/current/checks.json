@@ -1,8 +1,13 @@
 {
   "status": "pass",
-  "warning_count": 1,
+  "warning_count": 2,
   "blocking_warning_count": 0,
   "warnings": [
+    {
+      "id": "ZONE_ADU_KITCHEN",
+      "severity": "info",
+      "message": "Space has unresolved/ambiguous imported geometry note"
+    },
     {
       "id": "ckt_receptacles_01",
       "severity": "info",
@@ -16,6 +21,8 @@
   "summary": {
     "panels": 1,
     "sheets": 3,
+    "walls": 15,
+    "spaces": 5,
     "devices": 5,
     "circuits": 2
   }

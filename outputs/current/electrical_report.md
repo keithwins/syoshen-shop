@@ -1,9 +1,25 @@
 # Syoshen Shop Electrical Report
 
 - Project ID: `syoshen_shop`
-- Building: `bldg_shop` Existing Shop Footprint
+- Building: `bldg_shop` A201 Proposed First-Floor Baseline
 - Canonical drawing unit: `inches`
-- Checks: `pass` with 1 warning(s)
+- Checks: `pass` with 2 warning(s)
+
+## Project Baseline
+
+- Footprint: 696 in x 456 in (58'-0" x 38'-0")
+- Wall IDs: `W-EXT-SOUTH`, `W-EXT-EAST`, `W-EXT-NORTH`, `W-EXT-WEST`, `W-INNER-SOUTH`, `W-INNER-EAST`, `W-INNER-NORTH`, `W-INNER-WEST`, `W-FIRE-MAKER-ADU`, `W-SERVICE-CHASE`, `W-BATH-SOUTH`, `W-BATH-EAST`, `W-BATH-NORTH`, `W-BEDROOM-ANGLED`, `W-BEDROOM-EAST`
+- Background layers rendered: `A-DOOR`, `A-GLAZ`, `A-OPNG`, `A-WALL`, `A-WALL-CONC`, `A-WALL-FIRE`
+- Spaces/zones:
+  - `ZONE_MAKER_SPACE` Maker Space / Ceramics Studio (shop): Inferred from A201 wall geometry and room label; west of fire separation.
+  - `ZONE_ADU_LIVING` ADU Living Zone (adu_living): Living area inferred from A201 label; open relationship to kitchen should be reviewed.
+  - `ZONE_ADU_KITCHEN` ADU Kitchen Zone (kitchen): Approximate kitchen zone from A201 label/counter run; TODO verify exact design boundary.
+  - `ZONE_ADU_BATH_LAUNDRY` ADU Bath / Laundry (bathroom_laundry): Inferred from A201 bath/laundry partitions.
+  - `ZONE_ADU_BEDROOM` ADU Bedroom (bedroom): Inferred from A201 bedroom partitions; door opening is intentionally omitted.
+- Panels: `pnl_main`
+- Device count: 5
+- Circuit count: 2
+- Sheets generated: `E101`, `E102`, `E201`
 
 ## Panels
 
@@ -25,7 +41,7 @@
 ### Receptacle
 
 - `rec_west_01`; label `REC-1`; type `receptacle`; circuit `ckt_receptacles_01` (P1-1); placement absolute `x`/`y`; resolved XY (120, 96) inches = (10'-0", 8'-0"); height 1'-6"; load note: General-use receptacle load not assigned in v0.1.; note: West wall general-use receptacle.
-- `rec_south_01`; label `REC-2`; type `receptacle`; circuit `ckt_receptacles_01` (P1-1); placement wall `W-SOUTH`, along 27'-0" from start, 1'-0" interior; resolved XY (324, 12) inches = (27'-0", 1'-0"); height 1'-6"; load note: General-use receptacle load not assigned in v0.1.
+- `rec_south_01`; label `REC-2`; type `receptacle`; circuit `ckt_receptacles_01` (P1-1); placement wall `W-EXT-SOUTH`, along 27'-0" from start, 1'-0" interior; resolved XY (324, 12) inches = (27'-0", 1'-0"); height 1'-6"; load note: General-use receptacle load not assigned in v0.1.
 - `rec_east_01`; label `REC-3`; type `receptacle`; circuit `ckt_receptacles_01` (P1-1); placement absolute `location`; resolved XY (552, 120) inches = (46'-0", 10'-0"); height 1'-6"; load note: General-use receptacle load not assigned in v0.1.
 
 ### Switch
@@ -48,7 +64,7 @@
 
 - Device count: 5
 - Circuit count: 2
-- Warnings count: 1
+- Warnings count: 2
 - Output files:
   - `outputs/current/E101_power_plan.dxf`
   - `outputs/current/E102_lighting_plan.dxf`

@@ -32,7 +32,12 @@ PANEL_GUTTER = 0.35
 
 
 LAYERS = {
-    "A-WALL": (7, "Building footprint"),
+    "A-WALL": (7, "Architectural walls and partitions"),
+    "A-WALL-CONC": (8, "Concrete shell wall reference"),
+    "A-WALL-FIRE": (1, "Fire separation walls"),
+    "A-OPNG": (4, "Architectural openings"),
+    "A-DOOR": (3, "Door swings"),
+    "A-GLAZ": (4, "Glazing and windows"),
     "E-PANEL": (2, "Electrical panels"),
     "E-DEVICE": (3, "Electrical devices"),
     "E-CIRCUIT": (4, "Symbolic circuit wiring"),
@@ -66,6 +71,9 @@ class Wall:
     start: tuple[float, float]
     end: tuple[float, float]
     interior: str
+    role: str | None
+    thickness: float | None
+    source: str | None
 
 
 @dataclass(frozen=True)
@@ -77,6 +85,37 @@ class Footprint:
     width: float
     depth: float
     walls: tuple[Wall, ...]
+
+
+@dataclass(frozen=True)
+class Space:
+    id: str
+    name: str
+    type: str
+    boundary: tuple[tuple[float, float], ...]
+    note: str | None
+
+
+@dataclass(frozen=True)
+class ReferenceEntity:
+    kind: str
+    layer: str
+    points: tuple[tuple[float, float], ...]
+    closed: bool
+    start: tuple[float, float] | None
+    end: tuple[float, float] | None
+    center: tuple[float, float] | None
+    radius: float | None
+    start_angle: float | None
+    end_angle: float | None
+
+
+@dataclass(frozen=True)
+class ReferenceGroup:
+    id: str
+    source_layer: str | None
+    note: str | None
+    entities: tuple[ReferenceEntity, ...]
 
 
 @dataclass(frozen=True)
@@ -168,6 +207,8 @@ class SheetLayout:
 class DesignModel:
     project: Project
     footprint: Footprint
+    spaces: tuple[Space, ...]
+    reference_geometry: tuple[ReferenceGroup, ...]
     panels: tuple[Panel, ...]
     sheets: tuple[Sheet, ...]
     devices: tuple[Device, ...]
@@ -387,6 +428,49 @@ def parse_sheets(data: dict[str, Any]) -> tuple[Sheet, ...]:
     )
 
 
+def parse_reference_geometry(building_data: dict[str, Any]) -> tuple[ReferenceGroup, ...]:
+    groups = []
+    for group in building_data.get("reference_geometry", []):
+        entities = []
+        for index, item in enumerate(group.get("entities", [])):
+            kind = str(item.get("kind", "polyline")).lower()
+            layer = str(item.get("layer") or group.get("source_layer") or "A-WALL")
+            closed = parse_bool(item.get("closed"), default=kind in {"polyline", "lwpolyline", "hatch"})
+            points = tuple(
+                parse_point(point, f"building.reference_geometry.{group.get('id', index)}.entities[{index}].points[{point_index}]")
+                for point_index, point in enumerate(item.get("points", []))
+            )
+            start = parse_point(item["start"], f"building.reference_geometry.{group.get('id', index)}.entities[{index}].start") if item.get("start") is not None else None
+            end = parse_point(item["end"], f"building.reference_geometry.{group.get('id', index)}.entities[{index}].end") if item.get("end") is not None else None
+            center = parse_point(item["center"], f"building.reference_geometry.{group.get('id', index)}.entities[{index}].center") if item.get("center") is not None else None
+            radius = parse_optional_length(item, "radius", f"building.reference_geometry.{group.get('id', index)}.entities[{index}].radius")
+            start_angle = as_float(item["start_angle"], f"building.reference_geometry.{group.get('id', index)}.entities[{index}].start_angle") if item.get("start_angle") is not None else None
+            end_angle = as_float(item["end_angle"], f"building.reference_geometry.{group.get('id', index)}.entities[{index}].end_angle") if item.get("end_angle") is not None else None
+            entities.append(
+                ReferenceEntity(
+                    kind=kind,
+                    layer=layer,
+                    points=points,
+                    closed=closed,
+                    start=start,
+                    end=end,
+                    center=center,
+                    radius=radius,
+                    start_angle=start_angle,
+                    end_angle=end_angle,
+                )
+            )
+        groups.append(
+            ReferenceGroup(
+                id=str(group["id"]),
+                source_layer=str(group["source_layer"]) if group.get("source_layer") else None,
+                note=str(group["note"]) if group.get("note") else None,
+                entities=tuple(entities),
+            )
+        )
+    return tuple(groups)
+
+
 def parse_design_spec(path: pathlib.Path) -> DesignModel:
     with path.open("r", encoding="utf-8") as handle:
         data = yaml.safe_load(handle)
@@ -408,8 +492,21 @@ def parse_design_spec(path: pathlib.Path) -> DesignModel:
             start=parse_point(item["start"], f"building.walls.{item['id']}.start"),
             end=parse_point(item["end"], f"building.walls.{item['id']}.end"),
             interior=str(item.get("interior", "")),
+            role=str(item["role"]) if item.get("role") else None,
+            thickness=parse_optional_length(item, "thickness", f"building.walls.{item['id']}.thickness"),
+            source=str(item["source"]) if item.get("source") else None,
         )
         for item in building_data.get("walls", [])
+    )
+    spaces = tuple(
+        Space(
+            id=str(item["id"]),
+            name=str(item["name"]),
+            type=str(item.get("type", "")),
+            boundary=tuple(parse_point(point, f"building.spaces.{item['id']}.boundary") for point in item.get("boundary", [])),
+            note=str(item["note"]) if item.get("note") else None,
+        )
+        for item in building_data.get("spaces", [])
     )
     footprint = Footprint(
         id=str(building_data["id"]),
@@ -420,6 +517,7 @@ def parse_design_spec(path: pathlib.Path) -> DesignModel:
         depth=parse_length_inches(footprint_data["depth"], "building.footprint.depth"),
         walls=walls,
     )
+    reference_geometry = parse_reference_geometry(building_data)
     walls_by_id = {wall.id: wall for wall in walls}
     panels = tuple(
         Panel(
@@ -487,6 +585,8 @@ def parse_design_spec(path: pathlib.Path) -> DesignModel:
     return DesignModel(
         project=project,
         footprint=footprint,
+        spaces=spaces,
+        reference_geometry=reference_geometry,
         panels=panels,
         sheets=sheets,
         devices=tuple(devices),
@@ -670,6 +770,30 @@ def validate(model: DesignModel) -> dict[str, Any]:
             for device_id in sheet_device_ids(model, sheet):
                 device_sheet_ids.setdefault(device_id, []).append(sheet.id)
 
+    if not math.isclose(model.footprint.width, 696, abs_tol=0.01) or not math.isclose(model.footprint.depth, 456, abs_tol=0.01):
+        warnings.append({"id": model.footprint.id, "message": "Rendered footprint is not 696 in x 456 in"})
+
+    a201_wall_ids = {wall.id for wall in model.footprint.walls if wall.source and "A201" in wall.source}
+    if not a201_wall_ids:
+        warnings.append({"id": model.footprint.id, "message": "No A201 baseline walls are rendered"})
+
+    if not model.spaces:
+        warnings.append({"id": model.footprint.id, "message": "Project baseline has no spaces/zones"})
+
+    for space in model.spaces:
+        if len(space.boundary) < 3:
+            warnings.append({"id": space.id, "message": "Space boundary has fewer than 3 points"})
+        if space.note and "TODO" in space.note.upper():
+            warnings.append({"id": space.id, "severity": "info", "message": "Space has unresolved/ambiguous imported geometry note"})
+
+    ambiguous_wall_ids = [
+        wall.id
+        for wall in model.footprint.walls
+        if wall.role and any(token in wall.role.lower() for token in ("ambiguous", "todo"))
+    ]
+    for wall_id in ambiguous_wall_ids:
+        warnings.append({"id": wall_id, "severity": "info", "message": "Wall has unresolved/ambiguous imported geometry note"})
+
     for device_id, assigned_sheets in device_sheet_ids.items():
         if not assigned_sheets:
             warnings.append({"id": device_id, "message": "Device is on no sheet"})
@@ -750,6 +874,8 @@ def validate(model: DesignModel) -> dict[str, Any]:
         "summary": {
             "panels": len(model.panels),
             "sheets": len(model.sheets),
+            "walls": len(model.footprint.walls),
+            "spaces": len(model.spaces),
             "devices": len(model.devices),
             "circuits": len(model.circuits),
         },
@@ -1052,6 +1178,61 @@ def render_circuit_on_sheet(msp: Any, model: DesignModel, circuit: Circuit, visi
         draw_homerun_on_sheet(msp, circuit, panels[circuit.panel_id], devices[circuit.homerun_target], layout)
 
 
+def draw_reference_entity(msp: Any, entity: ReferenceEntity, layout: SheetLayout) -> None:
+    layer = entity.layer
+    if entity.kind in {"polyline", "lwpolyline"}:
+        msp.add_lwpolyline(
+            [sheet_point(layout, point) for point in entity.points],
+            close=entity.closed,
+            dxfattribs={"layer": layer},
+        )
+    elif entity.kind == "line" and entity.start and entity.end:
+        msp.add_line(sheet_point(layout, entity.start), sheet_point(layout, entity.end), dxfattribs={"layer": layer})
+    elif entity.kind == "arc" and entity.center and entity.radius is not None and entity.start_angle is not None and entity.end_angle is not None:
+        msp.add_arc(
+            sheet_point(layout, entity.center),
+            sheet_len(layout, entity.radius),
+            entity.start_angle,
+            entity.end_angle,
+            dxfattribs={"layer": layer},
+        )
+
+
+def draw_background_reference(msp: Any, model: DesignModel, layout: SheetLayout) -> None:
+    fp = model.footprint
+    if model.reference_geometry:
+        for group in model.reference_geometry:
+            for entity in group.entities:
+                draw_reference_entity(msp, entity, layout)
+    elif model.footprint.walls:
+        for wall in model.footprint.walls:
+            draw_wall_on_sheet(msp, wall, layout)
+    else:
+        corners = [
+            sheet_point(layout, (fp.x, fp.y)),
+            sheet_point(layout, (fp.x + fp.width, fp.y)),
+            sheet_point(layout, (fp.x + fp.width, fp.y + fp.depth)),
+            sheet_point(layout, (fp.x, fp.y + fp.depth)),
+        ]
+        msp.add_lwpolyline(corners, close=True, dxfattribs={"layer": "A-WALL"})
+    add_text(msp, f"{fp.name} ({fp.id})", sheet_point(layout, (fp.x + 12, fp.y + fp.depth - 24)), 7 * layout.scale_factor, "E-ANNO")
+
+
+def wall_layer(wall: Wall) -> str:
+    if wall.id == "W-FIRE-MAKER-ADU" or wall.role == "fire_partition":
+        return "A-WALL-FIRE"
+    return "A-WALL"
+
+
+def draw_wall_on_sheet(msp: Any, wall: Wall, layout: SheetLayout) -> None:
+    start = sheet_point(layout, wall.start)
+    end = sheet_point(layout, wall.end)
+    attrs: dict[str, Any] = {"layer": wall_layer(wall)}
+    if wall.thickness is not None:
+        attrs["const_width"] = max(wall.thickness * layout.scale_factor, 0.01)
+    msp.add_lwpolyline([start, end], dxfattribs=attrs)
+
+
 def render_dxf(model: DesignModel, sheet: Sheet, path: pathlib.Path) -> None:
     doc = ezdxf.new("R2013", setup=True)
     doc.header["$INSUNITS"] = 1
@@ -1060,15 +1241,7 @@ def render_dxf(model: DesignModel, sheet: Sheet, path: pathlib.Path) -> None:
     layout = sheet_layout(model, sheet)
     draw_sheet_frame(msp, layout)
 
-    fp = model.footprint
-    corners = [
-        sheet_point(layout, (fp.x, fp.y)),
-        sheet_point(layout, (fp.x + fp.width, fp.y)),
-        sheet_point(layout, (fp.x + fp.width, fp.y + fp.depth)),
-        sheet_point(layout, (fp.x, fp.y + fp.depth)),
-    ]
-    msp.add_lwpolyline(corners, close=True, dxfattribs={"layer": "A-WALL"})
-    add_text(msp, f"{fp.name} ({fp.id})", sheet_point(layout, (fp.x + 12, fp.y + fp.depth - 24)), 7 * layout.scale_factor, "E-ANNO")
+    draw_background_reference(msp, model, layout)
 
     if sheet.show_panels:
         for panel in model.panels:
@@ -1240,6 +1413,36 @@ def sheet_summary_line(model: DesignModel, sheet: Sheet) -> str:
     )
 
 
+def project_baseline_lines(model: DesignModel) -> list[str]:
+    wall_ids = ", ".join(f"`{wall.id}`" for wall in model.footprint.walls) or "`none`"
+    sheet_ids = ", ".join(f"`{sheet.id}`" for sheet in model.sheets) or "`none`"
+    background_layers = ", ".join(f"`{layer}`" for layer in sorted({entity.layer for group in model.reference_geometry for entity in group.entities})) or "`none`"
+    lines = [
+        "## Project Baseline",
+        "",
+        f"- Footprint: {format_number(model.footprint.width)} in x {format_number(model.footprint.depth)} in "
+        f"({format_feet_inches(model.footprint.width)} x {format_feet_inches(model.footprint.depth)})",
+        f"- Wall IDs: {wall_ids}",
+        f"- Background layers rendered: {background_layers}",
+        "- Spaces/zones:",
+    ]
+    if model.spaces:
+        for space in model.spaces:
+            note = f": {space.note}" if space.note else ""
+            lines.append(f"  - `{space.id}` {space.name} ({space.type}){note}")
+    else:
+        lines.append("  - `none`")
+    lines.extend(
+        [
+            f"- Panels: {', '.join(f'`{panel.id}`' for panel in model.panels) or '`none`'}",
+            f"- Device count: {len(model.devices)}",
+            f"- Circuit count: {len(model.circuits)}",
+            f"- Sheets generated: {sheet_ids}",
+        ]
+    )
+    return lines
+
+
 def write_report(model: DesignModel, checks: dict[str, Any], path: pathlib.Path, output_paths: list[pathlib.Path]) -> None:
     lines = [
         f"# {model.project.name} Electrical Report",
@@ -1249,9 +1452,15 @@ def write_report(model: DesignModel, checks: dict[str, Any], path: pathlib.Path,
         f"- Canonical drawing unit: `{CANONICAL_UNITS}`",
         f"- Checks: `{checks['status']}` with {checks['warning_count']} warning(s)",
         "",
+    ]
+
+    lines.extend(project_baseline_lines(model))
+
+    lines.extend([
+        "",
         "## Panels",
         "",
-    ]
+    ])
     for panel in model.panels:
         lines.append(f"- `{panel.id}` {panel.name} at ({panel.x:g}, {panel.y:g})")
 
