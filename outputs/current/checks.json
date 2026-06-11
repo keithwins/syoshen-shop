@@ -2,6 +2,10 @@
   "status": "pass",
   "warning_count": 0,
   "warnings": [],
+  "units": {
+    "canonical_drawing_unit": "inches",
+    "project_units": "inches"
+  },
   "summary": {
     "panels": 1,
     "devices": 5,

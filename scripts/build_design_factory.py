@@ -4,6 +4,7 @@ import argparse
 import json
 import math
 import pathlib
+import re
 import sys
 from dataclasses import dataclass
 from typing import Any
@@ -14,6 +15,7 @@ import yaml
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 DEFAULT_SPEC = ROOT / "specs" / "design_spec.yaml"
 OUT_DIR = ROOT / "outputs" / "current"
+CANONICAL_UNITS = "inches"
 
 
 LAYERS = {
@@ -36,6 +38,14 @@ class Project:
 
 
 @dataclass(frozen=True)
+class Wall:
+    id: str
+    start: tuple[float, float]
+    end: tuple[float, float]
+    interior: str
+
+
+@dataclass(frozen=True)
 class Footprint:
     id: str
     name: str
@@ -43,6 +53,7 @@ class Footprint:
     y: float
     width: float
     depth: float
+    walls: tuple[Wall, ...]
 
 
 @dataclass(frozen=True)
@@ -60,6 +71,8 @@ class Device:
     label: str
     x: float
     y: float
+    original_location: tuple[float, float] | None
+    placement: dict[str, Any] | None
 
 
 @dataclass(frozen=True)
@@ -88,11 +101,105 @@ class DesignModel:
     def device_by_id(self) -> dict[str, Device]:
         return {device.id: device for device in self.devices}
 
+    @property
+    def wall_by_id(self) -> dict[str, Wall]:
+        return {wall.id: wall for wall in self.footprint.walls}
+
 
 def as_float(value: Any, field: str) -> float:
     if not isinstance(value, (int, float)):
         raise ValueError(f"{field} must be a number")
     return float(value)
+
+
+def parse_length_inches(value: Any, field: str) -> float:
+    """Return a length in canonical drawing units: inches."""
+    if isinstance(value, (int, float)):
+        return float(value)
+    if not isinstance(value, str):
+        raise ValueError(f"{field} must be a length")
+
+    text = value.strip().lower()
+    if match := re.fullmatch(r"([+-]?\d+(?:\.\d+)?)\s*(?:in|inch|inches)?", text):
+        return float(match.group(1))
+    if match := re.fullmatch(r"([+-]?\d+(?:\.\d+)?)\s*(?:ft|foot|feet|')", text):
+        return float(match.group(1)) * 12
+    if match := re.fullmatch(r"([+-]?\d+(?:\.\d+)?)'\s*-?\s*(\d+(?:\.\d+)?)?\"?", text):
+        feet = float(match.group(1))
+        inches = float(match.group(2) or 0)
+        return feet * 12 + inches
+    raise ValueError(f"{field} must be a length in inches or feet")
+
+
+def format_number(value: float) -> str:
+    return f"{value:g}"
+
+
+def format_feet_inches(value: float) -> str:
+    total_inches = int(round(value))
+    sign = "-" if total_inches < 0 else ""
+    total_inches = abs(total_inches)
+    feet = total_inches // 12
+    inches = total_inches % 12
+    return f"{sign}{feet}'-{inches}\""
+
+
+def format_point_raw(point: tuple[float, float]) -> str:
+    return f"({format_number(point[0])}, {format_number(point[1])})"
+
+
+def format_point_arch(point: tuple[float, float]) -> str:
+    return f"({format_feet_inches(point[0])}, {format_feet_inches(point[1])})"
+
+
+def parse_point(value: Any, field: str) -> tuple[float, float]:
+    if not isinstance(value, (list, tuple)) or len(value) != 2:
+        raise ValueError(f"{field} must be a two-number point")
+    return (parse_length_inches(value[0], f"{field}[0]"), parse_length_inches(value[1], f"{field}[1]"))
+
+
+def resolve_wall_placement(item: dict[str, Any], walls_by_id: dict[str, Wall]) -> tuple[float, float]:
+    placement = item.get("placement", {})
+    wall_id = str(placement.get("wall", ""))
+    wall = walls_by_id.get(wall_id)
+    if wall is None or "offset" not in placement:
+        return (
+            parse_length_inches(item.get("x", 0), f"devices.{item['id']}.x"),
+            parse_length_inches(item.get("y", 0), f"devices.{item['id']}.y"),
+        )
+
+    offset = parse_length_inches(placement["offset"], f"devices.{item['id']}.placement.offset")
+    sx, sy = wall.start
+    ex, ey = wall.end
+    dx = ex - sx
+    dy = ey - sy
+    length = math.hypot(dx, dy)
+    if length == 0:
+        return (sx, sy)
+
+    x = sx + (dx / length) * offset
+    y = sy + (dy / length) * offset
+    if placement.get("side") == "interior":
+        inset = parse_length_inches(placement.get("standoff", 12), f"devices.{item['id']}.placement.standoff")
+        if wall.interior == "north":
+            y += inset
+        elif wall.interior == "south":
+            y -= inset
+        elif wall.interior == "east":
+            x += inset
+        elif wall.interior == "west":
+            x -= inset
+    return (x, y)
+
+
+def resolve_device_xy(item: dict[str, Any], walls_by_id: dict[str, Wall]) -> tuple[tuple[float, float], tuple[float, float] | None]:
+    if "placement" in item:
+        return resolve_wall_placement(item, walls_by_id), None
+    if "location" in item:
+        point = parse_point(item["location"], f"devices.{item['id']}.location")
+        return point, point
+    point = (parse_length_inches(item["x"], f"devices.{item['id']}.x"), parse_length_inches(item["y"], f"devices.{item['id']}.y"))
+    return point, point
 
 
 def parse_design_spec(path: pathlib.Path) -> DesignModel:
@@ -110,33 +217,48 @@ def parse_design_spec(path: pathlib.Path) -> DesignModel:
         sheet_title=str(project_data["sheet_title"]),
         units=str(project_data["units"]),
     )
+    walls = tuple(
+        Wall(
+            id=str(item["id"]),
+            start=parse_point(item["start"], f"building.walls.{item['id']}.start"),
+            end=parse_point(item["end"], f"building.walls.{item['id']}.end"),
+            interior=str(item.get("interior", "")),
+        )
+        for item in building_data.get("walls", [])
+    )
     footprint = Footprint(
         id=str(building_data["id"]),
         name=str(building_data["name"]),
-        x=as_float(footprint_data["x"], "building.footprint.x"),
-        y=as_float(footprint_data["y"], "building.footprint.y"),
-        width=as_float(footprint_data["width"], "building.footprint.width"),
-        depth=as_float(footprint_data["depth"], "building.footprint.depth"),
+        x=parse_length_inches(footprint_data["x"], "building.footprint.x"),
+        y=parse_length_inches(footprint_data["y"], "building.footprint.y"),
+            width=parse_length_inches(footprint_data["width"], "building.footprint.width"),
+            depth=parse_length_inches(footprint_data["depth"], "building.footprint.depth"),
+        walls=walls,
     )
+    walls_by_id = {wall.id: wall for wall in walls}
     panels = tuple(
         Panel(
             id=str(item["id"]),
             name=str(item["name"]),
-            x=as_float(item["x"], f"panels.{item['id']}.x"),
-            y=as_float(item["y"], f"panels.{item['id']}.y"),
+            x=parse_length_inches(item["x"], f"panels.{item['id']}.x"),
+            y=parse_length_inches(item["y"], f"panels.{item['id']}.y"),
         )
         for item in data.get("panels", [])
     )
-    devices = tuple(
-        Device(
-            id=str(item["id"]),
-            type=str(item["type"]),
-            label=str(item["label"]),
-            x=as_float(item["x"], f"devices.{item['id']}.x"),
-            y=as_float(item["y"], f"devices.{item['id']}.y"),
+    devices = []
+    for item in data.get("devices", []):
+        resolved_xy, original_location = resolve_device_xy(item, walls_by_id)
+        devices.append(
+            Device(
+                id=str(item["id"]),
+                type=str(item["type"]),
+                label=str(item["label"]),
+                x=resolved_xy[0],
+                y=resolved_xy[1],
+                original_location=original_location,
+                placement=item.get("placement"),
+            )
         )
-        for item in data.get("devices", [])
-    )
     circuits = tuple(
         Circuit(
             id=str(item["id"]),
@@ -153,7 +275,7 @@ def parse_design_spec(path: pathlib.Path) -> DesignModel:
         project=project,
         footprint=footprint,
         panels=panels,
-        devices=devices,
+        devices=tuple(devices),
         circuits=circuits,
     )
 
@@ -162,6 +284,16 @@ def validate(model: DesignModel) -> dict[str, Any]:
     warnings: list[dict[str, str]] = []
     panel_ids = set(model.panel_by_id)
     device_ids = set(model.device_by_id)
+    wall_ids = set(model.wall_by_id)
+
+    for device in model.devices:
+        if not device.placement:
+            continue
+        wall_id = device.placement.get("wall")
+        if wall_id not in wall_ids:
+            warnings.append({"id": device.id, "message": f"Unknown wall {wall_id}"})
+        if "offset" not in device.placement:
+            warnings.append({"id": device.id, "message": "Wall-relative placement is missing offset"})
 
     for circuit in model.circuits:
         if circuit.panel_id not in panel_ids:
@@ -176,6 +308,10 @@ def validate(model: DesignModel) -> dict[str, Any]:
         "status": "pass" if not warnings else "warning",
         "warning_count": len(warnings),
         "warnings": warnings,
+        "units": {
+            "canonical_drawing_unit": CANONICAL_UNITS,
+            "project_units": model.project.units,
+        },
         "summary": {
             "panels": len(model.panels),
             "devices": len(model.devices),
@@ -303,13 +439,14 @@ def render_dxf(model: DesignModel, path: pathlib.Path) -> None:
     doc.saveas(path)
 
 
-def write_report(model: DesignModel, checks: dict[str, Any], path: pathlib.Path) -> None:
+def write_report(model: DesignModel, checks: dict[str, Any], path: pathlib.Path, output_paths: list[pathlib.Path]) -> None:
     lines = [
         f"# {model.project.name} {model.project.sheet_id} Electrical Report",
         "",
         f"- Project ID: `{model.project.id}`",
         f"- Sheet: `{model.project.sheet_id}` {model.project.sheet_title}",
         f"- Building: `{model.footprint.id}` {model.footprint.name}",
+        f"- Canonical drawing unit: `{CANONICAL_UNITS}`",
         f"- Checks: `{checks['status']}` with {checks['warning_count']} warning(s)",
         "",
         "## Panels",
@@ -320,12 +457,37 @@ def write_report(model: DesignModel, checks: dict[str, Any], path: pathlib.Path)
 
     lines.extend(["", "## Devices", ""])
     for device in model.devices:
-        lines.append(f"- `{device.id}` {device.type} {device.label} at ({device.x:g}, {device.y:g})")
+        raw_xy = format_point_raw((device.x, device.y))
+        arch_xy = format_point_arch((device.x, device.y))
+        if device.placement:
+            along = parse_length_inches(device.placement["offset"], f"devices.{device.id}.placement.offset")
+            standoff = parse_length_inches(device.placement.get("standoff", 12), f"devices.{device.id}.placement.standoff")
+            lines.append(
+                f"- `{device.id}` {device.type} {device.label}: wall `{device.placement.get('wall')}`, "
+                f"along {format_feet_inches(along)} from start, {format_feet_inches(standoff)} {device.placement.get('side')}; "
+                f"resolved XY {raw_xy} {CANONICAL_UNITS} = {arch_xy}"
+            )
+        else:
+            lines.append(f"- `{device.id}` {device.type} {device.label}: resolved XY {raw_xy} {CANONICAL_UNITS} = {arch_xy}")
 
     lines.extend(["", "## Circuits", ""])
     for circuit in model.circuits:
         device_list = ", ".join(f"`{device_id}`" for device_id in circuit.devices)
         lines.append(f"- `{circuit.id}` {circuit.label}: panel `{circuit.panel_id}`, breaker {circuit.breaker}, devices {device_list}")
+
+    lines.extend(
+        [
+            "",
+            "## Generated Summary",
+            "",
+            f"- Device count: {len(model.devices)}",
+            f"- Circuit count: {len(model.circuits)}",
+            f"- Warnings count: {checks['warning_count']}",
+            "- Output files:",
+        ]
+    )
+    for output_path in output_paths:
+        lines.append(f"  - `{output_path.relative_to(ROOT)}`")
 
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
@@ -340,10 +502,11 @@ def build(spec_path: pathlib.Path) -> list[pathlib.Path]:
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     render_dxf(model, dxf_path)
-    write_report(model, checks, report_path)
+    output_paths = [dxf_path, report_path, checks_path]
+    write_report(model, checks, report_path, output_paths)
     checks_path.write_text(json.dumps(checks, indent=2) + "\n", encoding="utf-8")
 
-    return [dxf_path, report_path, checks_path]
+    return output_paths
 
 
 def main() -> None:

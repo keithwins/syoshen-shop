@@ -5,6 +5,9 @@ project:
   sheet_title: Power Plan
   units: inches
 
+# Numeric length values are canonical drawing inches.
+# The parser also accepts explicit strings such as 27ft, 27', 324in, or 12in.
+
 building:
   id: bldg_shop
   name: Existing Shop Footprint
@@ -13,6 +16,23 @@ building:
     y: 0
     width: 696
     depth: 456
+  walls:
+    - id: W-SOUTH
+      start: [0, 0]
+      end: [696, 0]
+      interior: north
+    - id: W-EAST
+      start: [696, 0]
+      end: [696, 456]
+      interior: west
+    - id: W-NORTH
+      start: [696, 456]
+      end: [0, 456]
+      interior: south
+    - id: W-WEST
+      start: [0, 456]
+      end: [0, 0]
+      interior: east
 
 panels:
   - id: pnl_main
@@ -29,13 +49,15 @@ devices:
   - id: rec_south_01
     type: receptacle
     label: R2
-    x: 324
-    y: 72
+    placement:
+      wall: W-SOUTH
+      offset: 324
+      standoff: 12
+      side: interior
   - id: rec_east_01
     type: receptacle
     label: R3
-    x: 552
-    y: 120
+    location: [552, 120]
   - id: lt_center_01
     type: light
     label: L1

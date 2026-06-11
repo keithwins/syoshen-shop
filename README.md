@@ -24,7 +24,7 @@ check the model against the original Simple City sheet.
 
 Build the Syoshen Shop electrical vertical slice from the default spec:
 ```bash
-python3 scripts/build_design_factory.py
+python scripts/build_design_factory.py --spec specs/design_spec.yaml
 ```
 
 This reads `specs/design_spec.yaml` and writes:
@@ -34,7 +34,7 @@ This reads `specs/design_spec.yaml` and writes:
 
 To use a different spec file:
 ```bash
-python3 scripts/build_design_factory.py --spec path/to/design_spec.yaml
+python scripts/build_design_factory.py --spec path/to/design_spec.yaml
 ```
 
 ## Layout
